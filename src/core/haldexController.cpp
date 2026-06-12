@@ -441,8 +441,8 @@ float applyAbsSafetyOverride(float currentTargetLock, float V, float safeDt) {
     }
 
     float absRange = activeConfig().absSpeedHighThresholdMps - activeConfig().absSpeedLowThresholdMps;
-    float speedFactor = (absRange > 0.01f) ? (V - activeConfig().absSpeedLowThresholdMps) / absRange : 1.0f;
-    float speedScale = clamp(speedFactor, 0.0f, 1.0f);
+    float speedFactor = (absRange > 0.01f) ? (V - activeConfig().absSpeedLowThresholdMps) / absRange : 0.0f;
+    float speedScale = clamp(1.0f - speedFactor, 0.0f, 1.0f);
     float absFadeFloor = filterState.absInitialLock * activeConfig().absMaxFloorRatio * speedScale;
     float alphaAbs = safeDt / (activeConfig().absFadeTauS + safeDt);
     filterState.absFadeLock += alphaAbs * (absFadeFloor - filterState.absFadeLock);

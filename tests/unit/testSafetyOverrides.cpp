@@ -45,8 +45,8 @@ TEST_F(SafetyOverridesTest, AbsOverrideFadesLockExponentially) {
     finalHaldexOutput.targetLockPct = 60.0f;
     rawCanInput.absActive = true;
 
-    // First cycle: initializes absFadeLock = 60, computes fade toward floor ≈ 8.4
-    // alpha = 0.010/(0.060+0.010) = 0.143 → result ≈ 52.6 < 60
+    // First cycle: initializes absFadeLock = 60, computes fade toward floor ≈ 12.6
+    // alpha = 0.010/(0.060+0.010) = 0.143 → result ≈ 53.2 < 60
     float r1 = applyAbsSafetyOverride(60.0f, 20.0f, dt);
     EXPECT_LT(r1, 60.0f);
 

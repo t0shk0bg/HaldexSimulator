@@ -174,8 +174,8 @@ struct HaldexControlConfig {
     // Above this speed the floor ratio tends toward the minimum (keeps less lock at high speed).
     float absSpeedHighThresholdMps = 33.33f;
 
-    // Minimum fraction of the initial lock kept during ABS activation [0–1].
-    // Keeps partial AWD even with ABS active — avoids fully releasing the rear axle.
+    // Maximum fraction of the initial lock retained as the ABS fade floor [0–1].
+    // Reached at low speed; scales down toward 0 above absSpeedHighThresholdMps.
     float absMaxFloorRatio = 0.35f;
 
 
