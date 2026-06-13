@@ -133,7 +133,7 @@ setupHaldexControl({ calib.configs[NORMAL], calib.configs[SPORT] });
 | Slew rate              | `maxLockSlewRateUp`, `maxLockSlewRateDown`                    |
 | ABS behaviour          | `absMaxFloorRatio`, `absFadeTauS`                             |
 | Parking / low speed    | `steeringReductionMaxAngleRad`, `parkingDeactivationAngleRad` |
-| Signal filtering       | `signalFilterTimeConstant`, `steeringRateFilterTime`          |
+| Signal filtering       | `signalFilterTimeConstant`, `wheelOscillationFilterTime`      |
 
 **`VehiclePhysicsConfig`** — vehicle-specific constants, set once per platform:
 

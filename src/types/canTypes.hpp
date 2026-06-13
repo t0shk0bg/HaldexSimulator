@@ -26,6 +26,10 @@ struct CanInputLayer {
     // Steering input [deg] — column angle or road-wheel angle per steeringInputIsColumnAngle.
     float steeringAngleDeg = 0.0f;
 
+    // Steering angular velocity [deg/s], signed — conditioned hand-wheel rate from the steering
+    // module (already differentiated on-sensor);
+    float steeringWheelRateDegS = 0.0f;
+
     // Current gear (0 = neutral, 1–7 = forward gears) for the wheel-torque estimate.
     int gear = 0;
 

@@ -147,6 +147,13 @@ struct HaldexControlConfig {
     // On an error below the threshold — the lock is reduced for stabilization.
     float balanceOversteerThresholdRadS = -0.0698f;
 
+    // Sideslip-rate threshold [rad/s] for early oversteer onset from lateral acceleration.
+    // a_y / V is the yaw the current grip supports; when the measured yaw runs ahead of it by
+    // more than this — and the steering is not being swept fast (below slalomTransitionThresholdRadS,
+    // a commanded transient) — the rear is breaking loose and oversteer is flagged before the
+    // steady-state kinematic deviation reaches its threshold.
+    float oversteerOnsetThresholdRadS = 0.10f;
+
     // Maximum lock added [%] at full understeer.
     // Upper bound of the understeer correction component.
     float balanceUndersteerMaxLock = 30.0f;
@@ -193,10 +200,6 @@ struct HaldexControlConfig {
     // and dropped from the axle averaging. Sensor-healthy wheels reading at or above this
     // are always kept — a wheel above the reference is real wheelspin, never excluded.
     float lockedWheelMarginMps = 4.0f;
-
-    // Time constant [s] for filtering the derivative of the steering angle (steering rate).
-    // Provides a smooth and stable signal for the turning rate.
-    float steeringRateFilterTime = 0.020f;
 
     // Time constant [s] for filtering the derivative of the yaw rate (yaw acceleration).
     // Kept short: the MK100 IPB already HW-conditions yaw (RMS ~0.1-0.2 deg/s), so heavy

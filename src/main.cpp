@@ -56,6 +56,7 @@ int main() {
                                                                : 4;
 
         rawCanInput.steeringAngleDeg = 15.0f * std::sin(t * 0.5f);
+        rawCanInput.steeringWheelRateDegS = 7.5f * std::cos(t * 0.5f); // d/dt of the steering angle
         rawCanInput.yawRateDegS = 8.0f * std::sin(t * 0.5f);
         rawCanInput.lateralAccelG = 0.18f * std::sin(t * 0.5f);
         rawCanInput.longitudinalAccelG = 0.35f;

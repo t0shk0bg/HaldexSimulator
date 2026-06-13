@@ -228,9 +228,8 @@ TEST_F(SafetyOverridesTest, GeometricTurnDoesNotBypassParkingButRealSlipDoes) {
     rawCanInput.gear = 2;
     rawCanInput.vehicleSpeedKmh = 10.8f; // ~3.0 m/s, inside the low-speed compensation window
 
-    const float degToRad = 0.0174532925f;
     float tireAngle = 0.45f;
-    rawCanInput.steeringAngleDeg = tireAngle * 14.5f / degToRad; // column degrees
+    rawCanInput.steeringAngleDeg = tireAngle * 14.5f / degToRad; // column degrees (degToRad from header)
     float rearKmh = 10.8f;
     float frontGeomKmh = rearKmh / std::cos(tireAngle); // pure geometry, perfect grip
 

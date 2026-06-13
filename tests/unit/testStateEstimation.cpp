@@ -264,11 +264,49 @@ TEST_F(StateEstimationTest, ChassisSlipDeviationIsSymmetricLeftRight) {
 // the escOff oversteer branch returns directionOk, and cornerEntryPredicted is true.
 TEST_F(StateEstimationTest, OversteerDetectionUsesCurrentCycleDeviation) {
     rawCanInput.escOff = true;
-    processedSignalsLayer.steeringAngleRad = 0.3f; // → steeringTrigger + slalom transition
+    processedSignalsLayer.steeringAngleRad = 0.3f; // engaged steering → drives the kinematic expected yaw
+    rawCanInput.steeringWheelRateDegS = 200.0f;    // fast input (3.5 rad/s) → steeringTrigger + slalom transition
     processedSignalsLayer.yawRateRadS = 0.5f;      // real yaw >> lagged expected → oversteer this cycle
     // filterState starts zeroed → previous-cycle chassisSlipDeviationRadS = 0 (NOT oversteer)
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
     EXPECT_LT(stateEstimationLayer.chassisSlipDeviationRadS, -0.0698f); // sanity: oversteer this cycle
     EXPECT_TRUE(stateEstimationLayer.cornerEntryPredicted);            // would be false on the stale read
+}
+
+// Lateral-accel onset catches oversteer the kinematic model cannot see: with no steering input
+// the kinematic deviation is gated to 0, yet a high yaw against low lateral grip flags oversteer.
+TEST_F(StateEstimationTest, LateralAccelOversteerOnsetTriggersEarly) {
+    processedSignalsLayer.steeringAngleRad = 0.0f; // kinematic deviation gated to 0 (no steering reference)
+    processedSignalsLayer.yawRateRadS = 0.5f;      // yawing hard
+    rawCanInput.lateralAccelG = 0.2f;              // ~1.96 m/s² → gripYaw ≈ 0.13 rad/s at 15 m/s
+    rawCanInput.steeringWheelRateDegS = 0.0f;      // not a commanded transient
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_FALSE(isOversteerActive(stateEstimationLayer.chassisSlipDeviationRadS)); // kinematic sees nothing
+    EXPECT_TRUE(stateEstimationLayer.oversteerActive);                              // onset catches it
+    EXPECT_GT(stateEstimationLayer.oversteerMagnitudeRadS, 0.0f);
+}
+
+// A fast steering sweep (above the slalom threshold) is a commanded transient — onset is suppressed.
+TEST_F(StateEstimationTest, OversteerOnsetSuppressedDuringFastSteering) {
+    processedSignalsLayer.steeringAngleRad = 0.0f;
+    processedSignalsLayer.yawRateRadS = 0.5f;
+    rawCanInput.lateralAccelG = 0.2f;
+    rawCanInput.steeringWheelRateDegS = 300.0f; // 5.2 rad/s > slalom 2.0 → suppressed
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
+}
+
+// Steady-state identity a_y = V·yaw → sideslip rate ≈ 0, no onset.
+TEST_F(StateEstimationTest, SideslipRateNearZeroInSteadyState) {
+    processedSignalsLayer.steeringAngleRad = 0.0f;
+    processedSignalsLayer.yawRateRadS = 0.3f;
+    rawCanInput.lateralAccelG = (15.0f * 0.3f) / 9.80665f; // a_y = V·yaw = 4.5 m/s²
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_NEAR(stateEstimationLayer.sideslipRateRadS, 0.0f, 0.01f);
+    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
 }

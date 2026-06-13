@@ -39,6 +39,15 @@ inline float clamp(float value, float minVal, float maxVal) {
     return (value < minVal) ? minVal : ((value > maxVal) ? maxVal : value);
 }
 
+// Degrees → radians conversion factor.
+constexpr float degToRad = 0.0174532925f;
+
+// km/h → m/s conversion factor.
+constexpr float kmhToMps = 0.277777778f;
+
+// m/s → km/h conversion factor.
+constexpr float mpsToKmh = 3.6f;
+
 // ----------------------------------------------------------------------------
 // Configuration and initialization
 // ----------------------------------------------------------------------------
@@ -50,7 +59,6 @@ void updateDriveModeFromCan(const CanInputLayer& input);
 // Signal processing
 // ----------------------------------------------------------------------------
 void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt);
-float calculateFilteredSteeringRate(float currentAngleRad, FilterState& fState, float dt);
 float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, float dt);
 
 // ----------------------------------------------------------------------------
@@ -70,7 +78,7 @@ inline bool isOversteerActive(float slipDeviationRadS) {
 
 float calculateBaseSpeedLock(float speedMps);
 float calculateFeedforwardTorqueLock(float wheelTorqueNm, float requestedTorqueNm, float actualTorqueSumNm);
-float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps);
+float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS);
 float calculateParkingDegradation(float V, float steeringAngleRad);
 float calculateOutputAttenuation(float brakePressureBar);
 float calculatePredictiveLocks(float V);

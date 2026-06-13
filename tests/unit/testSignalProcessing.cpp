@@ -71,16 +71,6 @@ TEST_F(SignalProcessingTest, LockedWheelBelowReferenceExcluded) {
     EXPECT_TRUE(processedSignalsLayer.wheelValid[2]);
 }
 
-// Low-pass effect: the steering rate filter output < raw rate (step input)
-TEST_F(SignalProcessingTest, SteeringRateFilterSmoothsOutput) {
-    // Raw rate = 90 deg (1.5708 rad) / 0.010 s = 157.08 rad/s
-    // alpha = dt / (tau + dt) = 0.010 / 0.030 = 0.333 → filtered = 52.4 rad/s < 157.08
-    float angleRad = 90.0f * 0.0174532925f;
-    float filteredRate = calculateFilteredSteeringRate(angleRad, filterState, dt);
-    EXPECT_LT(std::abs(filteredRate), 157.08f);
-    EXPECT_GT(std::abs(filteredRate), 0.0f);
-}
-
 // Yaw acceleration = filtered (current - previous) / dt.
 // A step in yaw rate yields a positive accel, smoothed below the raw derivative.
 // Also locks in that previousYawRateRadS is now consumed (no longer a dead field).

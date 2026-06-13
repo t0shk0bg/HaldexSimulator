@@ -52,7 +52,7 @@ TEST_F(LockCalculationTest, ParkingDegradationInactiveAboveSpeedThreshold) {
 TEST_F(LockCalculationTest, ChassisBalanceUndersteerAddsLock) {
     // deviation = 0.2 rad/s, threshold = 0.0523
     // raw_delta = 0.1477 rad/s → 8.46 deg/s → gain=2.0 → +16.93%, capped to 30%
-    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f);
+    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f);
     EXPECT_GT(adjustment, 0.0f);
     EXPECT_LE(adjustment, activeConfig().balanceUndersteerMaxLock);
 }
@@ -75,6 +75,7 @@ TEST_F(LockCalculationTest, IsOversteerActiveFalseAtOrAboveThreshold) {
 // With fix:    lateralDynamicLock = 0 + 0 + 0       = 0%
 TEST_F(LockCalculationTest, CornerEntryBoostSuppressedDuringOversteerEscOff) {
     stateEstimationLayer.chassisSlipDeviationRadS = -0.12f;
+    stateEstimationLayer.oversteerActive = true; // centralized oversteer flag drives the suppression
     stateEstimationLayer.cornerEntryPredicted = true;
     stateEstimationLayer.stabilityMarginPct = 0.5f;
     stateEstimationLayer.lateralFeedbackLock = 0.0f;
@@ -117,7 +118,8 @@ TEST_F(LockCalculationTest, CornerEntryBoostActiveWhenOversteerEscOn) {
 TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
     // deviation = -0.2 rad/s, threshold = -0.0698
     // raw_delta = 0.1302 rad/s → 7.46 deg/s → gain=2.0 → -14.92%, escOff=false
-    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f);
+    // oversteerActive + magnitude (|dev| − |thresh| = 0.1302) now passed in explicitly
+    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f);
     EXPECT_LT(adjustment, 0.0f);
     EXPECT_GE(adjustment, -activeConfig().balanceOversteerMaxRelease);
 }

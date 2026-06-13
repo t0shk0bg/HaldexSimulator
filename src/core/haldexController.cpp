@@ -47,7 +47,7 @@ static void updateLaggedExpectedYaw(FilterState& fState, float expectedYawRadS, 
     fState.laggedExpectedYawRadS += alphaLag * (expectedYawRadS - fState.laggedExpectedYawRadS);
 }
 
-static bool validateChassisResponse(float filteredSteerRateRadS, float realYawRadS, const FilterState& fState, float V, float chassisSlipDeviationRadS, bool escOff) {
+static bool validateChassisResponse(float filteredSteerRateRadS, float realYawRadS, const FilterState& fState, float V, bool oversteerActive, bool escOff) {
     if (V < kChassisDynamicsMinSpeedMps) {
         return true;
     }
@@ -62,9 +62,7 @@ static bool validateChassisResponse(float filteredSteerRateRadS, float realYawRa
     bool lowerBound = realYawRateAbs > (laggedExpectedAbs * 0.40f);
     bool upperBound = realYawRateAbs < (laggedExpectedAbs * 1.35f);
 
-    bool isOversteering = isOversteerActive(chassisSlipDeviationRadS);
-
-    if (isOversteering && escOff) {
+    if (oversteerActive && escOff) {
         return directionOk;
     }
 
@@ -107,9 +105,6 @@ void updateDriveModeFromCan(const CanInputLayer& input) {
 // Signal processing
 // ----------------------------------------------------------------------------
 void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt) {
-    const float kmhToMps = 0.277777778f;
-    const float degToRad = 0.0174532925f;
-
     float alphaV = dt / (activeConfig().signalFilterTimeConstant + dt);
 
     processed.vehicleSpeedMps += alphaV * ((input.vehicleSpeedKmh * kmhToMps) - processed.vehicleSpeedMps);
@@ -144,16 +139,6 @@ void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& p
     processed.yawRateRadS = input.yawRateDegS * degToRad;
 }
 
-float calculateFilteredSteeringRate(float currentAngleRad, FilterState& fState, float dt) {
-    float rawRateRadS = (currentAngleRad - fState.previousSteeringAngleRad) / dt;
-    fState.previousSteeringAngleRad = currentAngleRad;
-
-    float alpha = dt / (activeConfig().steeringRateFilterTime + dt);
-    fState.filteredSteeringRateRadS += alpha * (rawRateRadS - fState.filteredSteeringRateRadS);
-
-    return fState.filteredSteeringRateRadS;
-}
-
 float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, float dt) {
     float rawAccelRadS2 = (currentYawRateRadS - fState.previousYawRateRadS) / dt;
     fState.previousYawRateRadS = currentYawRateRadS;
@@ -168,7 +153,10 @@ float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, f
 // Dynamic state estimation
 // ----------------------------------------------------------------------------
 void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt) {
-    state.steeringRateRadS = calculateFilteredSteeringRate(processed.steeringAngleRad, fState, dt);
+    // Use the conditioned hand-wheel rate straight from CAN (column units, matching steeringAngleRad)
+    // instead of differentiating the filtered angle, which added lag and amplified quantization noise.
+    float steerRateDeg = activeConfig().steeringInputIsColumnAngle ? input.steeringWheelRateDegS : input.steeringWheelRateDegS * activeConfig().steeringRatio;
+    state.steeringRateRadS = steerRateDeg * degToRad;
     state.yawAccelRadS2 = calculateFilteredYawAccel(processed.yawRateRadS, fState, dt);
 
     float dynamicThresholdRadS = clamp(2.44f - (V * 0.043f), 1.04f, 2.44f);
@@ -178,7 +166,28 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
 
     updateLaggedExpectedYaw(fState, expectedYawRadS, V, dt);
     state.chassisSlipDeviationRadS = calculateChassisSlipDeviation(fState.laggedExpectedYawRadS, processed.yawRateRadS, V, processed.steeringAngleRad);
-    bool chassisOk = validateChassisResponse(state.steeringRateRadS, processed.yawRateRadS, fState, V, state.chassisSlipDeviationRadS, input.escOff);
+
+    // Lateral-accel oversteer onset: a_y / V is the yaw the current grip supports; in steady state
+    // it equals the measured yaw, so the gap is the sideslip rate (a transient). When the measured
+    // yaw runs ahead of grip and the steering is not being swept fast (a commanded transient), the
+    // rear is breaking loose — flag oversteer early. The steady-state kinematic deviation OR's in.
+    float onsetExcessRadS = 0.0f;
+    if (V >= kChassisDynamicsMinSpeedMps) {
+        float gripYawRadS = (input.lateralAccelG * 9.80665f) / V;
+        state.sideslipRateRadS = gripYawRadS - processed.yawRateRadS;
+        onsetExcessRadS = std::abs(processed.yawRateRadS) - std::abs(gripYawRadS);
+    } else {
+        state.sideslipRateRadS = 0.0f;
+    }
+
+    bool oversteerOnset = (onsetExcessRadS > activeConfig().oversteerOnsetThresholdRadS) && (std::abs(state.steeringRateRadS) < activeConfig().slalomTransitionThresholdRadS);
+    bool kinematicOversteer = isOversteerActive(state.chassisSlipDeviationRadS);
+    float kinematicMagRadS = kinematicOversteer ? (std::abs(state.chassisSlipDeviationRadS) - std::abs(activeConfig().balanceOversteerThresholdRadS)) : 0.0f;
+
+    state.oversteerActive = kinematicOversteer || oversteerOnset;
+    state.oversteerMagnitudeRadS = std::max(kinematicMagRadS, oversteerOnset ? onsetExcessRadS : 0.0f);
+
+    bool chassisOk = validateChassisResponse(state.steeringRateRadS, processed.yawRateRadS, fState, V, state.oversteerActive, input.escOff);
 
     // Confidence in the kinematic steering-geometry model, used to fade slip compensation.
     // Below the chassis-dynamics speed the lagged yaw is frozen, so trust geometry fully.
@@ -319,7 +328,7 @@ float calculateFeedforwardTorqueLock(float wheelTorqueNm, float requestedTorqueN
     return base * clamp(actualTorqueSumNm / requestedTorqueNm, 0.0f, 1.0f);
 }
 
-float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps) {
+float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS) {
     const float radToDeg = 57.29578f;
 
     if (slipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS) {
@@ -329,13 +338,12 @@ float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool esc
         return clamp(deviationDegS * activeConfig().chassisBalanceGain, 0.0f, activeConfig().balanceUndersteerMaxLock);
     }
 
-    if (isOversteerActive(slipDeviationRadS)) {
+    if (oversteerActive) {
         if (escOff) {
             return 0.0f;
         }
 
-        float rawOversteerDelta = std::abs(slipDeviationRadS) - std::abs(activeConfig().balanceOversteerThresholdRadS);
-        float deviationDegS = rawOversteerDelta * radToDeg;
+        float deviationDegS = oversteerMagnitudeRadS * radToDeg;
         bool wheelConfirms = rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps;
         float gain = wheelConfirms ? activeConfig().oversteerDualConfirmGain : 1.0f;
 
@@ -367,9 +375,9 @@ float calculatePredictiveLocks(float V) {
     stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm, rawCanInput.filteredRequestedTorqueNm, rawCanInput.actualTorqueSumNm);
     float feedforwardLock = clamp(stateEstimationLayer.baseSpeedLock + stateEstimationLayer.proactiveTorqueLock, 0.0f, activeConfig().maxFeedforwardLockCap);
 
-    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps);
+    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS);
     float lateralDynamicLock = stateEstimationLayer.lateralFeedbackLock + stateEstimationLayer.chassisBalanceAdjustment;
-    bool oversteerEscOff = isOversteerActive(stateEstimationLayer.chassisSlipDeviationRadS) && rawCanInput.escOff;
+    bool oversteerEscOff = stateEstimationLayer.oversteerActive && rawCanInput.escOff;
 
     if (stateEstimationLayer.cornerEntryPredicted && !oversteerEscOff) {
         lateralDynamicLock += activeConfig().cornerEntryLockBoost * stateEstimationLayer.stabilityMarginPct;
@@ -489,6 +497,9 @@ void haldexControllerExecutionTask(float dtSeconds) {
         stateEstimationLayer.proactiveTorqueLock = 0.0f;
         stateEstimationLayer.chassisBalanceAdjustment = 0.0f;
         stateEstimationLayer.cornerEntryPredicted = false;
+        stateEstimationLayer.sideslipRateRadS = 0.0f;
+        stateEstimationLayer.oversteerActive = false;
+        stateEstimationLayer.oversteerMagnitudeRadS = 0.0f;
 
         float latCap = std::abs(activeConfig().maxLateralDynamicLockCap);
         lockAccumulator = clamp(stateEstimationLayer.lateralFeedbackLock, 0.0f, latCap);

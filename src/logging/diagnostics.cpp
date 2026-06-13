@@ -12,7 +12,7 @@ void printActiveControlConfig() {
     printf("   HALDEX CONTROL CONFIGURATION TARGET [MODE: %s]\n", modeStr);
     printf("======================================================================\n");
     printf("  %-45s : %.2f %s\n", "Base Speed Lock (Low Speed)", cfg.baseLockLowSpeed, "%");
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Base Lock High Speed Cut-off", cfg.baseLockHighSpeedCutMps, cfg.baseLockHighSpeedCutMps * 3.6f);
+    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Base Lock High Speed Cut-off", cfg.baseLockHighSpeedCutMps, cfg.baseLockHighSpeedCutMps * mpsToKmh);
     printf("  %-45s : %.2f\n", "Throttle Proactive Gain", cfg.throttleProactiveGain);
     printf("  %-45s : %.2f\n", "Slip Reactive Gain", cfg.slipReactiveGain);
     printf("  %-45s : %.2f\n", "Steering Ratio", cfg.steeringRatio);
@@ -35,14 +35,13 @@ void printActiveControlConfig() {
     printf("  %-45s : %.2f %s\n", "Balance Understeer Max Lock Limit", cfg.balanceUndersteerMaxLock, "%");
     printf("  %-45s : %.2f %s\n", "Balance Oversteer Max Release Limit", cfg.balanceOversteerMaxRelease, "%");
     printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS Low Speed Threshold", cfg.absSpeedLowThresholdMps, cfg.absSpeedLowThresholdMps * 3.6f);
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS High Speed Threshold", cfg.absSpeedHighThresholdMps, cfg.absSpeedHighThresholdMps * 3.6f);
+    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS Low Speed Threshold", cfg.absSpeedLowThresholdMps, cfg.absSpeedLowThresholdMps * mpsToKmh);
+    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS High Speed Threshold", cfg.absSpeedHighThresholdMps, cfg.absSpeedHighThresholdMps * mpsToKmh);
     printf("  %-45s : %.2f %s\n", "ABS Max Floor Ratio (Dynamic Base)", cfg.absMaxFloorRatio * 100.0f, "%");
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.3f s\n", "Signal Filter Time Constant (V, Steer)", cfg.signalFilterTimeConstant);
     printf("  %-45s : %.3f s\n", "Wheel Oscillation Filter Time Constant", cfg.wheelOscillationFilterTime);
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Locked Wheel Margin (below ESP ref)", cfg.lockedWheelMarginMps, cfg.lockedWheelMarginMps * 3.6f);
-    printf("  %-45s : %.3f s\n", "Steering Rate Filter Time Constant", cfg.steeringRateFilterTime);
+    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Locked Wheel Margin (below ESP ref)", cfg.lockedWheelMarginMps, cfg.lockedWheelMarginMps * mpsToKmh);
     printf("  %-45s : %.3f s\n", "Yaw Accel Filter Time Constant", cfg.yawAccelFilterTime);
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.4f\n", "Yaw Gain Linear Coeff", cfg.yawGainLinearCoeff);
@@ -51,7 +50,7 @@ void printActiveControlConfig() {
     printf("  %-45s : %.3f s\n", "Chassis Lag Min Delay", cfg.chassisLagMinS);
     printf("  %-45s : %.4f\n", "Chassis Lag Scale factor", cfg.chassisLagScale);
     printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Parking Reduction Speed Limit", cfg.steeringReductionLowSpeedThreshold, cfg.steeringReductionLowSpeedThreshold * 3.6f);
+    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Parking Reduction Speed Limit", cfg.steeringReductionLowSpeedThreshold, cfg.steeringReductionLowSpeedThreshold * mpsToKmh);
     printf("  %-45s : %.4f rad\n", "Parking Reduction Max Angle", cfg.steeringReductionMaxAngleRad);
     printf("  %-45s : %.4f rad\n", "Parking Deactivation Angle Floor", cfg.parkingDeactivationAngleRad);
     printf("----------------------------------------------------------------------\n");

@@ -11,8 +11,6 @@ struct SignalProcessingLayer {
 };
 
 struct FilterState {
-    float previousSteeringAngleRad = 0.0f;
-    float filteredSteeringRateRadS = 0.0f;
     float laggedExpectedYawRadS = 0.0f;
     float previousYawRateRadS = 0.0f;
     float filteredYawAccelRadS2 = 0.0f;
@@ -34,6 +32,9 @@ struct StateEstimationLayer {
     bool cornerEntryPredicted = false;
     bool launchActive = false;
     float chassisSlipDeviationRadS = 0.0f;
+    float sideslipRateRadS = 0.0f;
+    bool oversteerActive = false;
+    float oversteerMagnitudeRadS = 0.0f;
     float tireGripAvailablePct = 1.0f;
     float lateralFeedbackLock = 0.0f;
     float stabilityMarginPct = 1.0f;
