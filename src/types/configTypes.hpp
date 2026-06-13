@@ -189,6 +189,11 @@ struct HaldexControlConfig {
     // Measures sensor noise; at high noise it reduces wheelDataConfidence.
     float wheelOscillationFilterTime = 0.023f;
 
+    // Margin [m/s] below the ESP reference speed under which a wheel is treated as locked
+    // and dropped from the axle averaging. Sensor-healthy wheels reading at or above this
+    // are always kept — a wheel above the reference is real wheelspin, never excluded.
+    float lockedWheelMarginMps = 4.0f;
+
     // Time constant [s] for filtering the derivative of the steering angle (steering rate).
     // Provides a smooth and stable signal for the turning rate.
     float steeringRateFilterTime = 0.020f;

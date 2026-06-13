@@ -1,27 +1,73 @@
 #pragma once
 
 struct CanInputLayer {
+    // ESP reference speed [km/h] — the vehicle ground speed estimated by the ESP/ABS ECU
+    // (select-low + longitudinal-accel fallback), used as the slip/validity reference.
     float vehicleSpeedKmh = 0.0f;
+
+    // Individual wheel speeds [km/h], unsigned magnitudes (front-left/right, rear-left/right).
     float wheelSpeedFl = 0.0f;
     float wheelSpeedFr = 0.0f;
     float wheelSpeedRl = 0.0f;
     float wheelSpeedRr = 0.0f;
+
+    // Per-wheel sensor health from the pulse quality bit (real-time per CAN message).
+    bool wheelSensorHealthy[4] = {true, true, true, true};
+
+    // Freshness of the wheel-speed frame from the alive/rolling-counter check in the CAN RX layer.
+    bool wheelDataFresh = true;
+
+    // Accelerator pedal position [%], 0–100.
     float throttlePct = 0.0f;
+
+    // Brake pedal switch — true while the brake is pressed.
     bool brakePressed = false;
+
+    // Steering input [deg] — column angle or road-wheel angle per steeringInputIsColumnAngle.
     float steeringAngleDeg = 0.0f;
+
+    // Current gear (0 = neutral, 1–7 = forward gears) for the wheel-torque estimate.
     int gear = 0;
+
+    // Reverse gear engaged — switches the controller to the reverse lock path.
     bool reverseGear = false;
+
+    // Actual summed engine output torque [Nm] currently delivered.
     float actualTorqueSumNm = 0.0f;
+
+    // Driver-requested engine torque [Nm], filtered — the feedforward demand signal.
     float filteredRequestedTorqueNm = 0.0f;
+
+    // Drive-mode selector (0 = normal, non-zero = sport) — picks the active config set.
     int selectedDriveMode = 0;
+
+    // ABS actively modulating brake pressure — triggers the ABS lock-fade override.
     bool absActive = false;
+
+    // ASR / traction-control intervention active.
     bool asrInterventionActive = false;
+
+    // ESC / stability-control intervention active.
     bool escInterventionActive = false;
+
+    // Launch-control engaged — forces full lock during the launch window.
     bool launchControlFlag = false;
+
+    // Kickdown switch — full-throttle downshift request.
     bool kickdown = false;
+
+    // Brake line pressure [bar] — drives the brake-based output attenuation.
     float brakePressure = 0.0f;
+
+    // Yaw rate [deg/s] from the inertial sensor.
     float yawRateDegS = 0.0f;
+
+    // Lateral acceleration [g] from the inertial sensor.
     float lateralAccelG = 0.0f;
+
+    // Longitudinal acceleration [g] from the inertial sensor (positive = accelerating).
     float longitudinalAccelG = 0.0f;
+
+    // ESC switched off by the driver — relaxes wheel-data confidence and oversteer release.
     bool escOff = false;
 };

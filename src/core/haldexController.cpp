@@ -106,7 +106,7 @@ void updateDriveModeFromCan(const CanInputLayer& input) {
 // ----------------------------------------------------------------------------
 // Signal processing
 // ----------------------------------------------------------------------------
-void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, FilterState& fState, float dt) {
+void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt) {
     const float kmhToMps = 0.277777778f;
     const float degToRad = 0.0174532925f;
 
@@ -118,48 +118,14 @@ void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& p
         input.wheelSpeedFl * kmhToMps, input.wheelSpeedFr * kmhToMps,
         input.wheelSpeedRl * kmhToMps, input.wheelSpeedRr * kmhToMps};
 
+    // Validity is driven by the CAN sensor signals, not by software plausibility heuristics:
+    // pulse quality bit (health) + frame freshness (alive counter). The only dynamic exclusion
+    // is a wheel reading well below the ESP reference (locked); a wheel above it is real
+    // wheelspin and is always kept so single-wheel slip is never masked.
     for (int i = 0; i < 4; i++) {
-        processed.wheelValid[i] = true;
-    }
-
-    for (int i = 0; i < 4; i++) {
-        float delta = std::abs(rawWheels[i] - fState.prevRawWheels[i]);
-
-        if (delta > 8.0f) {
-            processed.wheelValid[i] = false;
-            fState.frozenCounters[i] = 0;
-        } else if (processed.vehicleSpeedMps > 0.55f && delta < 0.028f) {
-            if (++fState.frozenCounters[i] > 20) {
-                processed.wheelValid[i] = false;
-            }
-        } else {
-            fState.frozenCounters[i] = 0;
-        }
-
-        fState.prevRawWheels[i] = rawWheels[i];
-    }
-
-    // Inter-wheel plausibility: if one wheel deviates >5 m/s from the median
-    {
-        float s[4] = {rawWheels[0], rawWheels[1], rawWheels[2], rawWheels[3]};
-
-        for (int a = 0; a < 3; a++) {
-            for (int b = a + 1; b < 4; b++) {
-                if (s[b] < s[a]) {
-                    float t = s[a];
-                    s[a] = s[b];
-                    s[b] = t;
-                }
-            }
-        }
-
-        float median = (s[1] + s[2]) * 0.5f;
-
-        for (int i = 0; i < 4; i++) {
-            if (std::abs(rawWheels[i] - median) > 5.0f) {
-                processed.wheelValid[i] = false;
-            }
-        }
+        bool sensorOk = input.wheelSensorHealthy[i] && input.wheelDataFresh;
+        bool notLocked = rawWheels[i] >= processed.vehicleSpeedMps - activeConfig().lockedWheelMarginMps;
+        processed.wheelValid[i] = sensorOk && notLocked;
     }
 
     float totalOscillationDeviation = 0.0f;
@@ -493,7 +459,7 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
 float prepareCycleMetrics(float dtSeconds, float& safeDt, float& normalAttenuation) {
     safeDt = clamp(dtSeconds, 0.001f, 0.050f);
     updateDriveModeFromCan(rawCanInput);
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, safeDt);
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, safeDt);
     normalAttenuation = calculateOutputAttenuation(rawCanInput.brakePressure);
 
     return clamp(processedSignalsLayer.vehicleSpeedMps, 0.05f, 100.0f);

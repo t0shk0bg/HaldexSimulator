@@ -15,59 +15,56 @@ class SignalProcessingTest : public ::testing::Test {
     static constexpr float dt = 0.010f;
 };
 
-// Delta > 8 m/s (> 28.8 km/h between two cycles) → wheelValid = false for this cycle
-TEST_F(SignalProcessingTest, WheelSpikeInvalidForOneCycle) {
+// Settle the speed filter at ~11.11 m/s (40 km/h) with all four wheels matching.
+static void warmupAtSpeed() {
     rawCanInput.vehicleSpeedKmh = 40.0f;
     rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr =
         rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 40.0f;
-    // Cycle 1: prevRaw = 0 → delta = 11.11 m/s (spike, all invalid)
-    // Cycle 2: prevRaw = 11.11 → delta = 0 (all valid)
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-    ASSERT_TRUE(processedSignalsLayer.wheelValid[0]);
+    for (int i = 0; i < 30; i++) {
+        processSignalsFiltered(rawCanInput, processedSignalsLayer, 0.010f);
+    }
+}
 
-    // Spike FL by 30 km/h → delta = 8.33 m/s > 8.0 → FL invalid
+// A sensor-healthy wheel reading far above the ESP reference is real wheelspin, not a fault,
+// so it stays valid — single-wheel slip is never masked.
+TEST_F(SignalProcessingTest, HighOutlierStaysValidAsWheelspin) {
+    warmupAtSpeed();
+    // FL spins to 70 km/h (~19.4 m/s) while the reference holds 40 km/h (~11.1 m/s)
     rawCanInput.wheelSpeedFl = 70.0f;
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-    EXPECT_FALSE(processedSignalsLayer.wheelValid[0]);
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
+    EXPECT_TRUE(processedSignalsLayer.wheelValid[0]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[1]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[2]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[3]);
 }
 
-// frozenCounter > 20 (21 cycles × 10ms = 210ms) → wheelValid = false
-TEST_F(SignalProcessingTest, FrozenWheelInvalidAfter200ms) {
-    rawCanInput.vehicleSpeedKmh = 40.0f;
-    rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr =
-        rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 40.0f;
-    // One warmup cycle → establishes prevRaw[0] = 40 * 0.2778 m/s
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-
-    // FL: delta = 0 every cycle → frozenCounter increments
-    // FR/RL/RR: ±0.15 km/h noise → delta ≈ 0.083 m/s > 0.028 → counter reset
-    for (int i = 0; i < 21; i++) {
-        float noise = (i % 2 == 0) ? 0.15f : -0.15f;
-        rawCanInput.wheelSpeedFl = 40.0f;
-        rawCanInput.wheelSpeedFr = 40.0f + noise;
-        rawCanInput.wheelSpeedRl = 40.0f + noise;
-        rawCanInput.wheelSpeedRr = 40.0f + noise;
-        processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-    }
-    EXPECT_FALSE(processedSignalsLayer.wheelValid[0]);
+// Pulse quality bit low → that wheel is invalid; the rest stay valid.
+TEST_F(SignalProcessingTest, UnhealthySensorInvalidatesSingleWheel) {
+    warmupAtSpeed();
+    rawCanInput.wheelSensorHealthy[3] = false;
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
+    EXPECT_FALSE(processedSignalsLayer.wheelValid[3]);
+    EXPECT_TRUE(processedSignalsLayer.wheelValid[0]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[1]);
+    EXPECT_TRUE(processedSignalsLayer.wheelValid[2]);
 }
 
-// A wheel deviating > 5 m/s from the median of all 4 → inter-wheel exclusion
-TEST_F(SignalProcessingTest, InterWheelPlausibilityExcludes5mpsOutlier) {
-    rawCanInput.vehicleSpeedKmh = 40.0f;
-    rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr =
-        rawCanInput.wheelSpeedRl = 40.0f;
-    // RR = 60 km/h = 16.67 m/s; median = 11.11 m/s; deviation = 5.56 > 5.0 → invalid
-    rawCanInput.wheelSpeedRr = 60.0f;
-    // Cycle 1: prevRaw = 0 → all spike (invalid). Needed to establish the baseline.
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
-    // Cycle 2: prevRaw = raw (delta = 0). Spike check OK. Inter-wheel excludes RR.
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
+// Stale wheel-speed frame (alive/rolling counter not advancing) invalidates all wheels.
+TEST_F(SignalProcessingTest, StaleFrameInvalidatesAllWheels) {
+    warmupAtSpeed();
+    rawCanInput.wheelDataFresh = false;
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
+    for (int i = 0; i < 4; i++) {
+        EXPECT_FALSE(processedSignalsLayer.wheelValid[i]);
+    }
+}
+
+// A wheel reading well below the ESP reference (locked) is dropped from the averaging.
+TEST_F(SignalProcessingTest, LockedWheelBelowReferenceExcluded) {
+    warmupAtSpeed();
+    // RR drops to 10 km/h (~2.8 m/s); reference ~11.1 m/s, margin 4 → below 7.1 → excluded
+    rawCanInput.wheelSpeedRr = 10.0f;
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
     EXPECT_FALSE(processedSignalsLayer.wheelValid[3]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[0]);
     EXPECT_TRUE(processedSignalsLayer.wheelValid[1]);
@@ -116,14 +113,14 @@ TEST_F(SignalProcessingTest, ThrottleNormalizationClampsTo0_1) {
         rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 40.0f;
 
     rawCanInput.throttlePct = 50.0f;
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
     EXPECT_NEAR(processedSignalsLayer.normalizedThrottle, 0.5f, 0.001f);
 
     rawCanInput.throttlePct = 150.0f;
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
     EXPECT_FLOAT_EQ(processedSignalsLayer.normalizedThrottle, 1.0f);
 
     rawCanInput.throttlePct = -10.0f;
-    processSignalsFiltered(rawCanInput, processedSignalsLayer, filterState, dt);
+    processSignalsFiltered(rawCanInput, processedSignalsLayer, dt);
     EXPECT_FLOAT_EQ(processedSignalsLayer.normalizedThrottle, 0.0f);
 }

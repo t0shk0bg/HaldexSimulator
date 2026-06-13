@@ -49,7 +49,7 @@ void updateDriveModeFromCan(const CanInputLayer& input);
 // ----------------------------------------------------------------------------
 // Signal processing
 // ----------------------------------------------------------------------------
-void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, FilterState& fState, float dt);
+void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt);
 float calculateFilteredSteeringRate(float currentAngleRad, FilterState& fState, float dt);
 float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, float dt);
 

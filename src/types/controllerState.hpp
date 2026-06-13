@@ -25,9 +25,6 @@ struct FilterState {
     bool absFadeInitialized = false;
     float absFadeLock = 0.0f;
     float absInitialLock = 0.0f;
-
-    float prevRawWheels[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    int frozenCounters[4] = {0, 0, 0, 0};
 };
 
 struct StateEstimationLayer {
