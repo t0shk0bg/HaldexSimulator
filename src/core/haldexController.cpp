@@ -113,10 +113,6 @@ void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& p
         input.wheelSpeedFl * kmhToMps, input.wheelSpeedFr * kmhToMps,
         input.wheelSpeedRl * kmhToMps, input.wheelSpeedRr * kmhToMps};
 
-    // Validity is driven by the CAN sensor signals, not by software plausibility heuristics:
-    // pulse quality bit (health) + frame freshness (alive counter). The only dynamic exclusion
-    // is a wheel reading well below the ESP reference (locked); a wheel above it is real
-    // wheelspin and is always kept so single-wheel slip is never masked.
     for (int i = 0; i < 4; i++) {
         bool sensorOk = input.wheelSensorHealthy[i] && input.wheelDataFresh;
         bool notLocked = rawWheels[i] >= processed.vehicleSpeedMps - activeConfig().lockedWheelMarginMps;
@@ -153,8 +149,6 @@ float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, f
 // Dynamic state estimation
 // ----------------------------------------------------------------------------
 void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt) {
-    // Use the conditioned hand-wheel rate straight from CAN (column units, matching steeringAngleRad)
-    // instead of differentiating the filtered angle, which added lag and amplified quantization noise.
     float steerRateDeg = activeConfig().steeringInputIsColumnAngle ? input.steeringWheelRateDegS : input.steeringWheelRateDegS * activeConfig().steeringRatio;
     state.steeringRateRadS = steerRateDeg * degToRad;
     state.yawAccelRadS2 = calculateFilteredYawAccel(processed.yawRateRadS, fState, dt);
@@ -166,12 +160,8 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
 
     updateLaggedExpectedYaw(fState, expectedYawRadS, V, dt);
     state.chassisSlipDeviationRadS = calculateChassisSlipDeviation(fState.laggedExpectedYawRadS, processed.yawRateRadS, V, processed.steeringAngleRad);
-
-    // Lateral-accel oversteer onset: a_y / V is the yaw the current grip supports; in steady state
-    // it equals the measured yaw, so the gap is the sideslip rate (a transient). When the measured
-    // yaw runs ahead of grip and the steering is not being swept fast (a commanded transient), the
-    // rear is breaking loose — flag oversteer early. The steady-state kinematic deviation OR's in.
     float onsetExcessRadS = 0.0f;
+
     if (V >= kChassisDynamicsMinSpeedMps) {
         float gripYawRadS = (input.lateralAccelG * 9.80665f) / V;
         state.sideslipRateRadS = gripYawRadS - processed.yawRateRadS;
@@ -189,10 +179,6 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
 
     bool chassisOk = validateChassisResponse(state.steeringRateRadS, processed.yawRateRadS, fState, V, state.oversteerActive, input.escOff);
 
-    // Confidence in the kinematic steering-geometry model, used to fade slip compensation.
-    // Below the chassis-dynamics speed the lagged yaw is frozen, so trust geometry fully.
-    // Signed ratio: same-sign yaw → in [floor, 1]; opposite-sign yaw (spin/countersteer) →
-    // negative → clamped to the floor, falling back to the raw front/rear difference.
     if (V < kChassisDynamicsMinSpeedMps) {
         state.kinematicYawConfidence = 1.0f;
     } else {
@@ -248,10 +234,6 @@ void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLaye
         float avgRear = sumRear / cntRear;
 
         if (activeConfig().steeringSlipCompensationEnabled) {
-            // In a turn the front axle runs faster than the rear by sec(tire angle).
-            // Subtract this geometric component (faded by the kinematic yaw confidence)
-            // so only genuine traction slip remains. A single factor r and its reciprocal
-            // keep frontRear/rearOverrun mutually exclusive, as in the raw case.
             float tireAngle = std::min(std::abs(processed.steeringAngleRad) / activeConfig().steeringRatio, activeConfig().slipCompMaxTireAngleRad);
             float secMinus = (1.0f / std::cos(tireAngle)) - 1.0f;
             float r = 1.0f + secMinus * state.kinematicYawConfidence;
@@ -328,7 +310,7 @@ float calculateFeedforwardTorqueLock(float wheelTorqueNm, float requestedTorqueN
     return base * clamp(actualTorqueSumNm / requestedTorqueNm, 0.0f, 1.0f);
 }
 
-float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS) {
+float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, bool escIntervening) {
     const float radToDeg = 57.29578f;
 
     if (slipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS) {
@@ -344,7 +326,7 @@ float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool esc
         }
 
         float deviationDegS = oversteerMagnitudeRadS * radToDeg;
-        bool wheelConfirms = rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps;
+        bool wheelConfirms = escIntervening || (rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps);
         float gain = wheelConfirms ? activeConfig().oversteerDualConfirmGain : 1.0f;
 
         return -clamp(deviationDegS * activeConfig().chassisBalanceGain * gain, 0.0f, activeConfig().balanceOversteerMaxRelease);
@@ -375,7 +357,7 @@ float calculatePredictiveLocks(float V) {
     stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm, rawCanInput.filteredRequestedTorqueNm, rawCanInput.actualTorqueSumNm);
     float feedforwardLock = clamp(stateEstimationLayer.baseSpeedLock + stateEstimationLayer.proactiveTorqueLock, 0.0f, activeConfig().maxFeedforwardLockCap);
 
-    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS);
+    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS, rawCanInput.escInterventionActive);
     float lateralDynamicLock = stateEstimationLayer.lateralFeedbackLock + stateEstimationLayer.chassisBalanceAdjustment;
     bool oversteerEscOff = stateEstimationLayer.oversteerActive && rawCanInput.escOff;
 
@@ -486,8 +468,6 @@ void haldexControllerExecutionTask(float dtSeconds) {
         estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
         lockAccumulator = calculatePredictiveLocks(V);
     } else {
-        // Reverse: steering/yaw estimation is skipped, so no fresh yaw confidence is computed.
-        // Reset to 1.0 before estimateReactiveSlip so it applies pure geometric compensation (B1).
         stateEstimationLayer.kinematicYawConfidence = 1.0f;
         estimateWheelTorque(rawCanInput, stateEstimationLayer);
         estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
@@ -505,7 +485,7 @@ void haldexControllerExecutionTask(float dtSeconds) {
         lockAccumulator = clamp(stateEstimationLayer.lateralFeedbackLock, 0.0f, latCap);
     }
 
-    bool hasSlip = (stateEstimationLayer.frontRearSlipMps > activeConfig().slipTriggerThresholdMps);
+    bool hasSlip = (stateEstimationLayer.frontRearSlipMps > activeConfig().slipTriggerThresholdMps) || (rawCanInput.asrInterventionActive && !rawCanInput.escOff);
     float parkingFactor = hasSlip ? 1.0f : calculateParkingDegradation(V, processedSignalsLayer.steeringAngleRad);
     float gripScale = std::max(stateEstimationLayer.tireGripAvailablePct, activeConfig().predictiveLockGripFloor);
     lockAccumulator *= parkingFactor * gripScale;

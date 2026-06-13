@@ -48,11 +48,41 @@ TEST_F(LockCalculationTest, ParkingDegradationInactiveAboveSpeedThreshold) {
     EXPECT_FLOAT_EQ(calculateParkingDegradation(20.0f, 1.5f), 1.0f);
 }
 
+// Low-speed parking maneuver (no wheel slip) settled over several cycles; the only varying input
+// is asrInterventionActive.
+static float runParkingScenario(bool asrActive) {
+    processedSignalsLayer = SignalProcessingLayer{};
+    stateEstimationLayer = StateEstimationLayer{};
+    filterState = FilterState{};
+    finalHaldexOutput = HaldexCommandOutput{};
+    rawCanInput = CanInputLayer{};
+
+    rawCanInput.vehicleSpeedKmh = 7.2f; // 2 m/s, below the 5.556 m/s parking-speed limit
+    rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr =
+        rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 7.2f; // equal → no frontRearSlip
+    rawCanInput.steeringAngleDeg = 200.0f; // tire angle ~0.24 rad > parking deactivation (0.10)
+    rawCanInput.gear = 1;
+    rawCanInput.asrInterventionActive = asrActive;
+
+    for (int i = 0; i < 80; i++) {
+        haldexControllerExecutionTask(0.010f);
+    }
+    return finalHaldexOutput.targetLockPct;
+}
+
+// ASR intervention latches hasSlip → parking degradation is bypassed → more lock than without ASR,
+// even though the braked wheels show no frontRearSlip.
+TEST_F(LockCalculationTest, AsrInterventionBypassesParkingDegradation) {
+    float withoutAsr = runParkingScenario(false);
+    float withAsr = runParkingScenario(true);
+    EXPECT_GT(withAsr, withoutAsr);
+}
+
 // chassisSlipDeviation > understeerThreshold (0.0523 rad/s) → positive correction (adds lock)
 TEST_F(LockCalculationTest, ChassisBalanceUndersteerAddsLock) {
     // deviation = 0.2 rad/s, threshold = 0.0523
     // raw_delta = 0.1477 rad/s → 8.46 deg/s → gain=2.0 → +16.93%, capped to 30%
-    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f);
+    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f, false);
     EXPECT_GT(adjustment, 0.0f);
     EXPECT_LE(adjustment, activeConfig().balanceUndersteerMaxLock);
 }
@@ -119,7 +149,15 @@ TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
     // deviation = -0.2 rad/s, threshold = -0.0698
     // raw_delta = 0.1302 rad/s → 7.46 deg/s → gain=2.0 → -14.92%, escOff=false
     // oversteerActive + magnitude (|dev| − |thresh| = 0.1302) now passed in explicitly
-    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f);
+    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, false);
     EXPECT_LT(adjustment, 0.0f);
     EXPECT_GE(adjustment, -activeConfig().balanceOversteerMaxRelease);
+}
+
+// ESC intervention confirms oversteer authoritatively → dual-confirm gain applies even when the
+// wheel-speed confirm (rearOverrunSlip) is absent, giving a deeper release.
+TEST_F(LockCalculationTest, EscInterventionConfirmsOversteerRelease) {
+    float withoutEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, false);
+    float withEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, true);
+    EXPECT_LT(withEsc, withoutEsc); // more negative = deeper release when ESC confirms
 }
