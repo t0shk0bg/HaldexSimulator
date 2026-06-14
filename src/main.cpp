@@ -50,6 +50,7 @@ int main() {
         rawCanInput.throttlePct = clamp(100.0f - t * 8.0f, 20.0f, 100.0f);
         rawCanInput.actualTorqueSumNm = rawCanInput.throttlePct * 3.5f;
         rawCanInput.filteredRequestedTorqueNm = rawCanInput.actualTorqueSumNm;
+        rawCanInput.gearboxInputTorqueNm = rawCanInput.actualTorqueSumNm; // drives the proactive torque lock
 
         rawCanInput.gear = (spd < 20.0f) ? 1 : (spd < 50.0f) ? 2
                                              : (spd < 90.0f)   ? 3

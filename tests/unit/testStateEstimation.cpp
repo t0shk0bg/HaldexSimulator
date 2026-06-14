@@ -21,18 +21,50 @@ class StateEstimationTest : public ::testing::Test {
 // gear = 0 (Neutral) → expected torque is 0 Nm
 TEST_F(StateEstimationTest, WheelTorqueZeroInNeutral) {
     rawCanInput.gear = 0;
-    rawCanInput.actualTorqueSumNm = 300.0f;
+    rawCanInput.gearboxInputTorqueNm = 300.0f;
     estimateWheelTorque(rawCanInput, stateEstimationLayer);
     EXPECT_FLOAT_EQ(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
 }
 
-// gear 1, 400 Nm engine → 400 * ratio[1]=3.563 * fd1=4.059 * eff=0.91 ≈ 5264 Nm
+// gear 1, 400 Nm gearbox input → 400 * ratio[1]=3.563 * fd1=4.059 * eff=0.91 ≈ 5264 Nm
 TEST_F(StateEstimationTest, WheelTorqueGear1At400Nm) {
     rawCanInput.gear = 1;
-    rawCanInput.actualTorqueSumNm = 400.0f;
+    rawCanInput.gearboxInputTorqueNm = 400.0f;
     estimateWheelTorque(rawCanInput, stateEstimationLayer);
     // 400 * 3.563 * 4.059 * 0.91 ≈ 5264 Nm
     EXPECT_NEAR(stateEstimationLayer.anticipatedWheelTorqueNm, 5264.0f, 20.0f);
+}
+
+// Invalid engine-torque quality bit → throttle-based fallback drives the estimate (not zero),
+// and the gearbox torque is ignored.
+TEST_F(StateEstimationTest, WheelTorqueThrottleFallbackWhenInvalid) {
+    rawCanInput.gear = 1;
+    rawCanInput.gearboxInputTorqueNm = 0.0f;
+    rawCanInput.throttlePct = 50.0f;
+
+    rawCanInput.driveTorqueValid = false; // → throttle fallback despite gearbox torque = 0
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    EXPECT_GT(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
+
+    rawCanInput.driveTorqueValid = true; // → uses gearbox torque (0), throttle ignored
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    EXPECT_FLOAT_EQ(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
+}
+
+// Look-ahead preview above the current gearbox torque pre-charges the proactive estimate.
+TEST_F(StateEstimationTest, WheelTorquePreviewPrechargesAboveCurrent) {
+    rawCanInput.gear = 1;
+    rawCanInput.gearboxInputTorqueNm = 100.0f;
+
+    rawCanInput.gearboxPreviewTorqueNm = 300.0f; // look-ahead higher → pre-charge to 300
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    float withPreview = stateEstimationLayer.anticipatedWheelTorqueNm;
+
+    rawCanInput.gearboxPreviewTorqueNm = 0.0f; // no preview → uses current 100
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    float withoutPreview = stateEstimationLayer.anticipatedWheelTorqueNm;
+
+    EXPECT_GT(withPreview, withoutPreview);
 }
 
 // V < 0.55 m/s → both slip components are 0 regardless of the wheels

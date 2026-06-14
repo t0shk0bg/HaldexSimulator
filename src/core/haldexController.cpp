@@ -195,9 +195,21 @@ void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state
         return;
     }
 
+    // Source torque: with a valid drive-torque domain, use the gearbox input torque (post-clutch,
+    // accurate through DSG slip) raised to the look-ahead preview, which pre-charges the coupling
+    // before the torque arrives. The gearbox torques carry no own quality bit, but they are derived
+    // from the engine torque structure that MO_QBit validates, so driveTorqueValid covers them too.
+    // When invalid, fall back to a throttle-based estimate rather than dropping the proactive lock.
+    float sourceTorqueNm;
+    if (input.driveTorqueValid) {
+        sourceTorqueNm = std::max(input.gearboxInputTorqueNm, input.gearboxPreviewTorqueNm);
+    } else {
+        sourceTorqueNm = clamp(input.throttlePct * 0.01f, 0.0f, 1.0f) * activePhysics().engineMaxTorque;
+    }
+
     float iGear = activePhysics().gearRatios[input.gear];
     float iFinal = (input.gear <= 4) ? activePhysics().finalDrive1 : activePhysics().finalDrive2;
-    state.anticipatedWheelTorqueNm = clamp(input.actualTorqueSumNm, 0.0f, activePhysics().engineMaxTorque) * iGear * iFinal * activePhysics().drivetrainEfficiency;
+    state.anticipatedWheelTorqueNm = clamp(sourceTorqueNm, 0.0f, activePhysics().engineMaxTorque) * iGear * iFinal * activePhysics().drivetrainEfficiency;
 }
 
 void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps) {
@@ -299,15 +311,11 @@ float calculateBaseSpeedLock(float speedMps) {
     return activeConfig().baseLockLowSpeed * (1.0f - std::pow(t, activeConfig().baseLockSpeedExponent));
 }
 
-float calculateFeedforwardTorqueLock(float wheelTorqueNm, float requestedTorqueNm, float actualTorqueSumNm) {
+float calculateFeedforwardTorqueLock(float wheelTorqueNm) {
+    // wheelTorqueNm already reflects the real transmitted torque (gearbox input), so no separate
+    // actual/requested reality discount is applied — that would double-count the delivery shortfall.
     float normalized = wheelTorqueNm / std::max(10.0f, activePhysics().maxWheelTorque);
-    float base = clamp(normalized * activeConfig().throttleProactiveGain, 0.0f, activeConfig().throttleProactiveGain);
-
-    if (requestedTorqueNm < 20.0f) {
-        return base;
-    }
-
-    return base * clamp(actualTorqueSumNm / requestedTorqueNm, 0.0f, 1.0f);
+    return clamp(normalized * activeConfig().throttleProactiveGain, 0.0f, activeConfig().throttleProactiveGain);
 }
 
 float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, bool escIntervening) {
@@ -354,7 +362,7 @@ float calculateParkingDegradation(float V, float steeringAngleRad) {
 
 float calculatePredictiveLocks(float V) {
     stateEstimationLayer.baseSpeedLock = calculateBaseSpeedLock(V);
-    stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm, rawCanInput.filteredRequestedTorqueNm, rawCanInput.actualTorqueSumNm);
+    stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm);
     float feedforwardLock = clamp(stateEstimationLayer.baseSpeedLock + stateEstimationLayer.proactiveTorqueLock, 0.0f, activeConfig().maxFeedforwardLockCap);
 
     stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS, rawCanInput.escInterventionActive);

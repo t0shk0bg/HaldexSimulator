@@ -77,7 +77,7 @@ inline bool isOversteerActive(float slipDeviationRadS) {
 }
 
 float calculateBaseSpeedLock(float speedMps);
-float calculateFeedforwardTorqueLock(float wheelTorqueNm, float requestedTorqueNm, float actualTorqueSumNm);
+float calculateFeedforwardTorqueLock(float wheelTorqueNm);
 float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, bool escIntervening);
 float calculateParkingDegradation(float V, float steeringAngleRad);
 float calculateOutputAttenuation(float brakePressureBar);

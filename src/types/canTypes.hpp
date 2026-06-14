@@ -42,6 +42,20 @@ struct CanInputLayer {
     // Driver-requested engine torque [Nm], filtered — the feedforward demand signal.
     float filteredRequestedTorqueNm = 0.0f;
 
+    // Validity of the drive-torque domain (MO_QBit_Motormomente). It is the quality bit for the
+    // engine (MO) torques, but the gearbox torques below are derived from that same torque
+    // structure, so it is a sound proxy for them too — no gearbox-specific quality bit exists.
+    // When false the proactive lock falls back to a throttle-based estimate.
+    bool driveTorqueValid = true;
+
+    // Gearbox input (absorbed) torque [Nm] from GE_Aufnahmemoment — post-clutch torque, more
+    // accurate than crank torque through DSG clutch slip (pull-away and clutch-to-clutch shifts).
+    float gearboxInputTorqueNm = 0.0f;
+
+    // Look-ahead engine torque request [Nm] from GE_MMom_Vorhalt — used to pre-charge the coupling
+    // before the torque actually arrives.
+    float gearboxPreviewTorqueNm = 0.0f;
+
     // Drive-mode selector (0 = normal, non-zero = sport) — picks the active config set.
     int selectedDriveMode = 0;
 
