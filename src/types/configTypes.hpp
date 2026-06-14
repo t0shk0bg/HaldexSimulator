@@ -166,9 +166,12 @@ struct HaldexControlConfig {
     // Early indication of oversteer; when exceeded it accelerates the lock release.
     float rearOverrunSlipThresholdMps = 0.15f;
 
-    // Release multiplier on dual confirmation of oversteer
-    // (yaw error + rear overrun at the same time). More aggressive reaction on confirmed oversteer.
+    // Ceiling of the oversteer-release confirm multiplier, reached at full confirmation (strong ESP
+    // intervention or rear overrun). The actual gain scales between 1.0 and this value.
     float oversteerDualConfirmGain = 1.5f;
+
+    // ESP intervention torque [Nm] at which the proportional oversteer confirm reaches full strength.
+    float escConfirmTorqueRefNm = 150.0f;
 
 
     // --- ADAPTIVE ABS PARAMETERS BY SPEED ---

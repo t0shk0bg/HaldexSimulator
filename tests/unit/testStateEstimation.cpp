@@ -400,3 +400,46 @@ TEST_F(StateEstimationTest, SideslipRateNearZeroInSteadyState) {
     EXPECT_NEAR(stateEstimationLayer.sideslipRateRadS, 0.0f, 0.01f);
     EXPECT_FALSE(stateEstimationLayer.oversteerActive);
 }
+
+// On a rough road with ESC on, the bump-noisy lateral accel onset is suppressed (a false release
+// would otherwise engage). Same scenario as LateralAccelOversteerOnsetTriggersEarly.
+TEST_F(StateEstimationTest, OversteerOnsetSuppressedOnRoughRoadWithEscOn) {
+    processedSignalsLayer.steeringAngleRad = 0.0f;
+    processedSignalsLayer.yawRateRadS = 0.5f;
+    rawCanInput.lateralAccelG = 0.2f;
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+    rawCanInput.roughRoadDetected = true;
+    rawCanInput.roughRoadValid = true;
+    rawCanInput.escOff = false;
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_FALSE(stateEstimationLayer.oversteerActive); // onset gated by the rough-road flag
+}
+
+// With ESC off the release is disabled anyway, so the early onset is kept even on a rough road.
+TEST_F(StateEstimationTest, OversteerOnsetKeptOnRoughRoadWithEscOff) {
+    processedSignalsLayer.steeringAngleRad = 0.0f;
+    processedSignalsLayer.yawRateRadS = 0.5f;
+    rawCanInput.lateralAccelG = 0.2f;
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+    rawCanInput.roughRoadDetected = true;
+    rawCanInput.roughRoadValid = true;
+    rawCanInput.escOff = true;
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_TRUE(stateEstimationLayer.oversteerActive); // onset preserved for the driver
+}
+
+// An invalid rough-road quality bit must not suppress the onset (no disabling on invalid data).
+TEST_F(StateEstimationTest, OversteerOnsetKeptWhenRoughRoadInvalid) {
+    processedSignalsLayer.steeringAngleRad = 0.0f;
+    processedSignalsLayer.yawRateRadS = 0.5f;
+    rawCanInput.lateralAccelG = 0.2f;
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+    rawCanInput.roughRoadDetected = true;
+    rawCanInput.roughRoadValid = false; // QBit invalid → flag ignored
+    rawCanInput.escOff = false;
+    estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+
+    EXPECT_TRUE(stateEstimationLayer.oversteerActive);
+}

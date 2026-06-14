@@ -170,7 +170,11 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
         state.sideslipRateRadS = 0.0f;
     }
 
-    bool oversteerOnset = (onsetExcessRadS > activeConfig().oversteerOnsetThresholdRadS) && (std::abs(state.steeringRateRadS) < activeConfig().slalomTransitionThresholdRadS);
+    // On a rough road the lateral accel is bump-noisy, so the onset can false-fire. Suppress it only
+    // with ESC on, where a false oversteer release would actually engage — with ESC off the release
+    // is disabled anyway, so the early detection is kept for the driver.
+    bool roughActive = input.roughRoadValid && input.roughRoadDetected && !input.escOff;
+    bool oversteerOnset = (onsetExcessRadS > activeConfig().oversteerOnsetThresholdRadS) && (std::abs(state.steeringRateRadS) < activeConfig().slalomTransitionThresholdRadS) && !roughActive;
     bool kinematicOversteer = isOversteerActive(state.chassisSlipDeviationRadS);
     float kinematicMagRadS = kinematicOversteer ? (std::abs(state.chassisSlipDeviationRadS) - std::abs(activeConfig().balanceOversteerThresholdRadS)) : 0.0f;
 
@@ -343,7 +347,7 @@ float calculateFeedforwardTorqueLock(float wheelTorqueNm) {
     return clamp(normalized * activeConfig().throttleProactiveGain, 0.0f, activeConfig().throttleProactiveGain);
 }
 
-float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, bool escIntervening) {
+float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, float escConfirm) {
     const float radToDeg = 57.29578f;
 
     if (slipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS) {
@@ -359,8 +363,11 @@ float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool esc
         }
 
         float deviationDegS = oversteerMagnitudeRadS * radToDeg;
-        bool wheelConfirms = escIntervening || (rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps);
-        float gain = wheelConfirms ? activeConfig().oversteerDualConfirmGain : 1.0f;
+        // Confirm strength: the proportional/directional ESP confirm (escConfirm, 0..1) or the binary
+        // rear-overrun wheel confirm, whichever is stronger; it scales the gain from 1.0 to the ceiling.
+        float wheelConfirm = (rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps) ? 1.0f : 0.0f;
+        float confirmStrength = std::max(escConfirm, wheelConfirm);
+        float gain = 1.0f + confirmStrength * (activeConfig().oversteerDualConfirmGain - 1.0f);
 
         return -clamp(deviationDegS * activeConfig().chassisBalanceGain * gain, 0.0f, activeConfig().balanceOversteerMaxRelease);
     }
@@ -390,7 +397,14 @@ float calculatePredictiveLocks(float V) {
     stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm);
     float feedforwardLock = clamp(stateEstimationLayer.baseSpeedLock + stateEstimationLayer.proactiveTorqueLock, 0.0f, activeConfig().maxFeedforwardLockCap);
 
-    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS, rawCanInput.escInterventionActive);
+    // Proportional + directional ESP oversteer confirm. SIGN CONVENTION: BR_Eingriffsmoment opposes
+    // the yaw during an oversteer correction (ESP brakes the outer front to shed the excess yaw), so
+    // espTorque * yawRate < 0 marks an oversteer-correcting intervention; > 0 is an understeer
+    // correction and must NOT confirm oversteer. Verify this sign convention against the CAN matrix.
+    bool oversteerCorrecting = (rawCanInput.espInterventionTorqueNm * processedSignalsLayer.yawRateRadS) < 0.0f;
+    float escConfirm = (rawCanInput.escInterventionActive && oversteerCorrecting) ? clamp(std::abs(rawCanInput.espInterventionTorqueNm) / std::max(activeConfig().escConfirmTorqueRefNm, 1.0f), 0.0f, 1.0f) : 0.0f;
+
+    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS, escConfirm);
     float lateralDynamicLock = stateEstimationLayer.lateralFeedbackLock + stateEstimationLayer.chassisBalanceAdjustment;
     bool oversteerEscOff = stateEstimationLayer.oversteerActive && rawCanInput.escOff;
 

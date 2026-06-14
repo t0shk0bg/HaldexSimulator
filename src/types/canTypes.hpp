@@ -68,6 +68,10 @@ struct CanInputLayer {
     // ESC / stability-control intervention active.
     bool escInterventionActive = false;
 
+    // ESP stability brake-intervention torque [Nm], signed (BR_Eingriffsmoment) — its magnitude
+    // scales the oversteer confirm and its sign gives the correction direction.
+    float espInterventionTorqueNm = 0.0f;
+
     // Launch-control engaged — forces full lock during the launch window.
     bool launchControlFlag = false;
 
@@ -95,4 +99,11 @@ struct CanInputLayer {
 
     // Validity of the filtered ambient temperature (its QBit).
     bool ambientTempValid = true;
+
+    // Rough-road (washboard) detection from ESP (OBD_Schlechtweg) — the lateral accel is bump-noisy,
+    // so it gates the lateral-accel oversteer onset (with ESC on) to avoid false lock releases.
+    bool roughRoadDetected = false;
+
+    // Validity of the rough-road flag (OBD_QBit_Schlechtweg).
+    bool roughRoadValid = true;
 };

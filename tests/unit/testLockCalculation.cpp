@@ -75,7 +75,7 @@ TEST_F(LockCalculationTest, AsrInterventionBypassesParkingDegradation) {
 TEST_F(LockCalculationTest, ChassisBalanceUndersteerAddsLock) {
     // deviation = 0.2 rad/s, threshold = 0.0523
     // raw_delta = 0.1477 rad/s → 8.46 deg/s → gain=2.0 → +16.93%, capped to 30%
-    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f, false);
+    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f, 0.0f);
     EXPECT_GT(adjustment, 0.0f);
     EXPECT_LE(adjustment, activeConfig().balanceUndersteerMaxLock);
 }
@@ -142,7 +142,7 @@ TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
     // deviation = -0.2 rad/s, threshold = -0.0698
     // raw_delta = 0.1302 rad/s → 7.46 deg/s → gain=2.0 → -14.92%, escOff=false
     // oversteerActive + magnitude (|dev| − |thresh| = 0.1302) now passed in explicitly
-    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, false);
+    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
     EXPECT_LT(adjustment, 0.0f);
     EXPECT_GE(adjustment, -activeConfig().balanceOversteerMaxRelease);
 }
@@ -150,7 +150,37 @@ TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
 // ESC intervention confirms oversteer authoritatively → dual-confirm gain applies even when the
 // wheel-speed confirm (rearOverrunSlip) is absent, giving a deeper release.
 TEST_F(LockCalculationTest, EscInterventionConfirmsOversteerRelease) {
-    float withoutEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, false);
-    float withEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, true);
+    float withoutEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
+    float withEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 1.0f);
     EXPECT_LT(withEsc, withoutEsc); // more negative = deeper release when ESC confirms
+}
+
+// The confirm strength scales the release between no-confirm and full-confirm.
+TEST_F(LockCalculationTest, OversteerConfirmScalesProportionally) {
+    float none = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
+    float half = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.5f);
+    float full = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 1.0f);
+    EXPECT_LT(half, none); // partial confirm → deeper than none
+    EXPECT_LT(full, half); // full confirm → deeper than partial
+}
+
+// ESP confirm is directional: an intervention opposing the yaw (oversteer correction) deepens the
+// release; one in the same direction as the yaw (understeer correction) does not confirm.
+TEST_F(LockCalculationTest, EspConfirmIsDirectional) {
+    stateEstimationLayer.oversteerActive = true;
+    stateEstimationLayer.oversteerMagnitudeRadS = 0.1302f;
+    stateEstimationLayer.chassisSlipDeviationRadS = -0.12f; // oversteer, not the understeer branch
+    stateEstimationLayer.rearOverrunSlipMps = 0.0f;
+    rawCanInput.escInterventionActive = true;
+    processedSignalsLayer.yawRateRadS = 0.5f;
+
+    rawCanInput.espInterventionTorqueNm = -150.0f; // opposite to yaw → oversteer-correcting → confirms
+    calculatePredictiveLocks(20.0f);
+    float correcting = stateEstimationLayer.chassisBalanceAdjustment;
+
+    rawCanInput.espInterventionTorqueNm = 150.0f; // same sign as yaw → understeer correction → no confirm
+    calculatePredictiveLocks(20.0f);
+    float notCorrecting = stateEstimationLayer.chassisBalanceAdjustment;
+
+    EXPECT_LT(correcting, notCorrecting); // confirmed release is deeper (more negative)
 }
