@@ -263,6 +263,26 @@ struct HaldexControlConfig {
     float predictiveLockGripFloor = 0.08f;
 
 
+    // --- ROAD FRICTION ESTIMATE ---
+
+    // Lower bound of the estimated road grip ratio relative to dry [0–1]. Deep ice/snow floor.
+    float roadMuFloor = 0.15f;
+
+    // Ambient temperature [°C] at or below which an ice risk is assumed: between limit events the
+    // grip estimate is capped at roadMuColdCeiling instead of relaxing back to full dry grip.
+    float roadMuColdThresholdC = 3.0f;
+
+    // Grip-ratio ceiling [0–1] the estimate relaxes toward when cold and no fresh limit observation
+    // is available. A fresh ABS/ASR/ESC measurement may still read above it.
+    float roadMuColdCeiling = 0.6f;
+
+    // Time constant [s] for relaxing the grip estimate toward the ceiling between limit events.
+    float roadMuRelaxTimeS = 8.0f;
+
+    // Time constant [s] for adopting a fresh grip measurement while ABS/ASR/ESC is intervening.
+    float roadMuUpdateTimeS = 0.2f;
+
+
     // --- CORNER ENTRY BOOST ---
 
     // Additional lock [%] on detected corner entry (corner entry predicted).

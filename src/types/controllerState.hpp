@@ -23,6 +23,10 @@ struct FilterState {
     bool absFadeInitialized = false;
     float absFadeLock = 0.0f;
     float absInitialLock = 0.0f;
+
+    // Estimated road grip ratio relative to dry [roadMuFloor–1.0]; learned at the friction limit
+    // during ABS/ASR/ESC and relaxed toward a temperature ceiling between events.
+    float roadMuRatio = 1.0f;
 };
 
 struct StateEstimationLayer {

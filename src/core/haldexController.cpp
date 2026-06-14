@@ -279,7 +279,30 @@ void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLaye
     state.rearOverrunSlipMps *= state.wheelDataConfidence;
 }
 
-void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps) {
+// Learn the road grip ratio (relative to dry) from the friction limit revealed by an ABS/ASR/ESC
+// intervention; between interventions relax toward a temperature-appropriate ceiling.
+void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float V, float dt) {
+    bool atLimit = input.absActive || input.asrInterventionActive || input.escInterventionActive;
+
+    if (atLimit && V > 2.0f) {
+        // At the limit the operating point lies on the current friction ellipse, so its
+        // dry-normalized radius is exactly the grip ratio relative to dry.
+        float longN = input.longitudinalAccelG / activePhysics().tireMaxLongG;
+        float latN = input.lateralAccelG / activePhysics().tireMaxLateralG;
+        float measured = clamp(std::sqrt(longN * longN + latN * latN), activeConfig().roadMuFloor, 1.0f);
+        float alphaUpdate = dt / (activeConfig().roadMuUpdateTimeS + dt);
+        fState.roadMuRatio += alphaUpdate * (measured - fState.roadMuRatio);
+    } else {
+        // No fresh observation: relax toward full dry grip when warm, or a cautious cap when cold,
+        // so a stale estimate can never over-trust the available grip.
+        bool cold = input.ambientTempValid && input.ambientTempC <= activeConfig().roadMuColdThresholdC;
+        float ceiling = cold ? activeConfig().roadMuColdCeiling : 1.0f;
+        float alphaRelax = dt / (activeConfig().roadMuRelaxTimeS + dt);
+        fState.roadMuRatio += alphaRelax * (ceiling - fState.roadMuRatio);
+    }
+}
+
+void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio) {
     float latGAbs = std::abs(input.lateralAccelG);
     state.lateralFeedbackLock = clamp((latGAbs / 0.8f) * 30.0f, 0.0f, 30.0f);
     state.stabilityMarginPct = clamp(1.0f - (latGAbs / activePhysics().tireMaxLateralG), 0.0f, 1.0f);
@@ -287,8 +310,10 @@ void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingL
     if (input.escOff) {
         state.tireGripAvailablePct = 1.0f;
     } else {
-        float longN = input.longitudinalAccelG / activePhysics().tireMaxLongG;
-        float latN = input.lateralAccelG / activePhysics().tireMaxLateralG;
+        // The dry friction limits are scaled by the learned road grip ratio, so the margin reflects
+        // proximity to the actual surface limit rather than a fixed dry assumption.
+        float longN = input.longitudinalAccelG / (activePhysics().tireMaxLongG * roadMuRatio);
+        float latN = input.lateralAccelG / (activePhysics().tireMaxLateralG * roadMuRatio);
         float gripSquared = 1.0f - (longN * longN + latN * latN);
         state.tireGripAvailablePct = (gripSquared > 0.0f) ? std::sqrt(gripSquared) : 0.0f;
     }
@@ -469,17 +494,19 @@ void haldexControllerExecutionTask(float dtSeconds) {
     float V = prepareCycleMetrics(dtSeconds, safeDt, normalAttenuation);
     float lockAccumulator = 0.0f;
 
+    updateRoadMuEstimate(rawCanInput, filterState, V, safeDt);
+
     if (!rawCanInput.reverseGear) {
         estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, V, safeDt);
         estimateWheelTorque(rawCanInput, stateEstimationLayer);
         estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
-        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
+        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V, filterState.roadMuRatio);
         lockAccumulator = calculatePredictiveLocks(V);
     } else {
         stateEstimationLayer.kinematicYawConfidence = 1.0f;
         estimateWheelTorque(rawCanInput, stateEstimationLayer);
         estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
-        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
+        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V, filterState.roadMuRatio);
 
         stateEstimationLayer.baseSpeedLock = 0.0f;
         stateEstimationLayer.proactiveTorqueLock = 0.0f;

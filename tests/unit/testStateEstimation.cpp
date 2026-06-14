@@ -219,7 +219,7 @@ TEST_F(StateEstimationTest, TireGripAlways1WhenEscOff) {
     rawCanInput.escOff = true;
     rawCanInput.lateralAccelG = 0.9f;
     rawCanInput.longitudinalAccelG = 0.8f;
-    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f);
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f, 1.0f);
     EXPECT_FLOAT_EQ(stateEstimationLayer.tireGripAvailablePct, 1.0f);
 }
 
@@ -230,7 +230,7 @@ TEST_F(StateEstimationTest, FrictionEllipseReducesGripUnderCombinedLoad) {
     rawCanInput.longitudinalAccelG = 0.5f;
     // longN = 0.5/0.95 = 0.526, latN = 0.5/1.05 = 0.476
     // grip = sqrt(1 - 0.526^2 - 0.476^2) = sqrt(0.497) ≈ 0.705
-    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f);
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f, 1.0f);
     EXPECT_LT(stateEstimationLayer.tireGripAvailablePct, 1.0f);
     EXPECT_NEAR(stateEstimationLayer.tireGripAvailablePct, 0.705f, 0.02f);
 }
@@ -242,8 +242,66 @@ TEST_F(StateEstimationTest, TireGripIsZeroAtExactEllipseLimit) {
     rawCanInput.longitudinalAccelG = 0.95f; // = tireMaxLongG
     rawCanInput.lateralAccelG = 1.05f;      // = tireMaxLateralG
     // longN = 1.0, latN = 1.0 → gripSquared = -1.0 → grip = 0.0
-    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f);
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f, 1.0f);
     EXPECT_FLOAT_EQ(stateEstimationLayer.tireGripAvailablePct, 0.0f);
+}
+
+// At the friction limit (ABS active) on a low-grip surface the small achievable g teaches a low μ.
+TEST_F(StateEstimationTest, RoadMuDropsAtIceLimit) {
+    rawCanInput.absActive = true;
+    rawCanInput.longitudinalAccelG = 0.2f; // ice-level deceleration at the limit
+    rawCanInput.lateralAccelG = 0.0f;
+    for (int i = 0; i < 50; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_LT(filterState.roadMuRatio, 0.4f);
+    EXPECT_GE(filterState.roadMuRatio, activeConfig().roadMuFloor);
+}
+
+// At the limit on dry tarmac the full g keeps the estimate at ~1.0.
+TEST_F(StateEstimationTest, RoadMuStaysHighAtDryLimit) {
+    rawCanInput.absActive = true;
+    rawCanInput.longitudinalAccelG = 0.95f; // dry longitudinal limit
+    rawCanInput.lateralAccelG = 0.0f;
+    for (int i = 0; i < 50; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_NEAR(filterState.roadMuRatio, 1.0f, 0.05f);
+}
+
+// Cold + idle (no limit event) → the estimate relaxes down toward the cold ceiling, not full dry.
+TEST_F(StateEstimationTest, RoadMuRelaxesToColdCeilingWhenIdle) {
+    rawCanInput.ambientTempC = 1.0f; // below the 3 °C cold threshold
+    rawCanInput.ambientTempValid = true;
+    for (int i = 0; i < 1500; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_LT(filterState.roadMuRatio, 0.7f);
+    EXPECT_GE(filterState.roadMuRatio, activeConfig().roadMuColdCeiling - 0.01f);
+}
+
+// Warm + idle → the estimate stays at full dry grip (ceiling 1.0).
+TEST_F(StateEstimationTest, RoadMuStaysDryWhenWarmAndIdle) {
+    rawCanInput.ambientTempC = 20.0f;
+    for (int i = 0; i < 500; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_NEAR(filterState.roadMuRatio, 1.0f, 0.01f);
+}
+
+// A lower road-grip ratio reduces tireGripAvailablePct for the same acceleration.
+TEST_F(StateEstimationTest, LowRoadMuReducesGripMargin) {
+    rawCanInput.escOff = false;
+    rawCanInput.lateralAccelG = 0.3f;
+    rawCanInput.longitudinalAccelG = 0.0f;
+
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f, 1.0f);
+    float dryGrip = stateEstimationLayer.tireGripAvailablePct;
+
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 15.0f, 0.5f);
+    float lowMuGrip = stateEstimationLayer.tireGripAvailablePct;
+
+    EXPECT_LT(lowMuGrip, dryGrip);
 }
 
 // reverseGear = true → anticipatedWheelTorqueNm = 0.0, regardless of throttle

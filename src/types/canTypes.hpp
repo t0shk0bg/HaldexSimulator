@@ -88,4 +88,11 @@ struct CanInputLayer {
 
     // ESC switched off by the driver — relaxes wheel-data confidence and oversteer release.
     bool escOff = false;
+
+    // Filtered ambient temperature [°C] (KBI_Aussen_Temp_gef) — dashboard value, anti-heat-soak,
+    // used as a cold/ice prior for the road grip estimate.
+    float ambientTempC = 20.0f;
+
+    // Validity of the filtered ambient temperature (its QBit).
+    bool ambientTempValid = true;
 };

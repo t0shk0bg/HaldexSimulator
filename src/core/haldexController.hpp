@@ -67,7 +67,8 @@ float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, f
 void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt);
 void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state);
 void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps);
-void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps);
+void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float V, float dt);
+void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio);
 
 // ----------------------------------------------------------------------------
 // Lock calculation
