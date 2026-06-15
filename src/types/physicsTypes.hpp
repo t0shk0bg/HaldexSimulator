@@ -31,9 +31,11 @@ struct VehiclePhysicsConfig {
     // Used in the kinematic model: expected_yaw = (δ / ratio) × V / wheelbase.
     float wheelbase = 2.63f;
 
-    // Understeer gradient [rad/g] — Marshall K-factor.
-    // Positive value = tendency toward understeer as lateral acceleration increases.
-    // Used to correct the expected yaw rate in steady-state cornering.
+    // Understeer gradient [rad/g] — the K-factor of the steady-state bicycle model.
+    // Positive = understeer (real yaw falls below the kinematic value as speed rises).
+    // Scales the expected yaw rate by yawGain = 1 / (1 + k·V²), with k = understeerGradient /
+    // (g · wheelbase). 0 = neutral (pure kinematic); the value is clamped to >= 0 at use.
+    // Must be calibrated against vehicle data (e.g. constant-radius/skidpad logs).
     float understeerGradient = 0.004f;
 
     // Maximum tire lateral acceleration [g] — the friction ellipse limit on the Y axis.

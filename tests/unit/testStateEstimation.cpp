@@ -443,3 +443,61 @@ TEST_F(StateEstimationTest, OversteerOnsetKeptWhenRoughRoadInvalid) {
 
     EXPECT_TRUE(stateEstimationLayer.oversteerActive);
 }
+
+// Set up a physically consistent steady-state corner (so expected == real for the corrected
+// 1/(1+k·V²) model) and settle the lagged-yaw filter. The steering is derived from the same
+// understeer model, so a correct controller converges chassisSlipDeviation to ~0.
+static void settleSteadyCorner(float V, float latG, int cycles) {
+    float realYaw = (latG * 9.80665f) / V; // steady state: a_y = V·r
+    float sf = physConfig.understeerGradient / (9.80665f * physConfig.wheelbase);
+    float rKin = realYaw * (1.0f + sf * V * V); // invert r_ss = r_kin / (1 + k·V²)
+    float tireAngle = rKin * physConfig.wheelbase / V;
+    float steerCol = tireAngle * activeConfig().steeringRatio;
+
+    processedSignalsLayer.steeringAngleRad = steerCol;
+    processedSignalsLayer.yawRateRadS = realYaw;
+    rawCanInput.lateralAccelG = latG;
+    rawCanInput.longitudinalAccelG = 0.0f;
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+    for (int i = 0; i < cycles; i++) {
+        estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, V, 0.01f);
+    }
+}
+
+// Regression: at high speed a steady corner must NOT read as oversteer. The old quadratic yawGain
+// collapsed to the 0.1 floor at 120 km/h (expected ≈ 0.02 vs real ≈ 0.18 → deviation ≈ −0.156 →
+// false oversteer + lock release). The 1/(1+k·V²) model tracks the real yaw → deviation ≈ 0.
+TEST_F(StateEstimationTest, NoFalseOversteerInHighSpeedSteadyCorner) {
+    settleSteadyCorner(33.333f, 0.6f, 80); // 120 km/h, 0.6 g
+    EXPECT_NEAR(stateEstimationLayer.chassisSlipDeviationRadS, 0.0f, 0.01f);
+    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
+}
+
+// Regression: at mid speed a steady corner must NOT read as understeer. The old yawGain overshot
+// to ~1.29 at 40 km/h (expected ≈ 0.46 vs real ≈ 0.35 → deviation ≈ +0.112 > understeer threshold →
+// false lock add). The corrected model tracks the real yaw → deviation ≈ 0, below the threshold.
+TEST_F(StateEstimationTest, NoFalseUndersteerInMidSpeedSteadyCorner) {
+    settleSteadyCorner(11.111f, 0.4f, 80); // 40 km/h, 0.4 g
+    EXPECT_NEAR(stateEstimationLayer.chassisSlipDeviationRadS, 0.0f, 0.02f);
+    EXPECT_LT(stateEstimationLayer.chassisSlipDeviationRadS, activeConfig().balanceUndersteerThresholdRadS);
+}
+
+// The kinematic deviation is gated to 0 above kKinematicModelMaxSpeedMps (50 m/s), where r_kin
+// amplifies any steering-zero error; below the gate the same steering/yaw mismatch is kept.
+TEST_F(StateEstimationTest, KinematicDeviationGatedAboveMaxSpeed) {
+    processedSignalsLayer.steeringAngleRad = 0.5f; // engaged steering
+    processedSignalsLayer.yawRateRadS = 0.1f;      // deliberately mismatched real yaw
+    rawCanInput.steeringWheelRateDegS = 0.0f;
+
+    for (int i = 0; i < 80; i++) {
+        estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 52.0f, 0.01f);
+    }
+    EXPECT_FLOAT_EQ(stateEstimationLayer.chassisSlipDeviationRadS, 0.0f); // above gate → forced 0
+
+    filterState = FilterState{};
+    stateEstimationLayer = StateEstimationLayer{};
+    for (int i = 0; i < 80; i++) {
+        estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 49.0f, 0.01f);
+    }
+    EXPECT_GT(std::abs(stateEstimationLayer.chassisSlipDeviationRadS), 0.05f); // below gate → kept
+}

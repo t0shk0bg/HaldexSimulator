@@ -19,8 +19,14 @@ HaldexCommandOutput finalHaldexOutput;
 // (noisy sensors, small angles); chassis lag tracking and validation are disabled.
 static constexpr float kChassisDynamicsMinSpeedMps = 4.16f;
 
+// Maximum speed [m/s = 180 km/h] above which the steering-based kinematic deviation is no longer
+// trusted: r_kin scales with V, so even a small steering-zero error becomes a large false yaw
+// error. Above this the oversteer/understeer classification falls back to the lateral-accel onset
+// and wheel-slip paths (which do not depend on the steering angle).
+static constexpr float kKinematicModelMaxSpeedMps = 50.0f;
+
 static float calculateChassisSlipDeviation(float laggedExpectedYawRadS, float realYawRadS, float vehicleSpeedMps, float steeringAngleRad) {
-    if (std::abs(steeringAngleRad) <= 0.02f || vehicleSpeedMps <= 5.5f) {
+    if (std::abs(steeringAngleRad) <= 0.02f || vehicleSpeedMps <= 5.5f || vehicleSpeedMps > kKinematicModelMaxSpeedMps) {
         return 0.0f;
     }
 
@@ -31,10 +37,15 @@ static float calculateKinematicExpectedYaw(float currentSteerAngleRad, float V, 
     float steeringAtTiresRad = currentSteerAngleRad / activeConfig().steeringRatio;
     float expectedYawRadS = (steeringAtTiresRad * V) / activePhysics().wheelbase;
 
-    float yawGain = 1.0f + (V * activeConfig().yawGainLinearCoeff) - (V * V * activeConfig().yawGainQuadraticCoeff);
+    // Steady-state understeer model: r_ss = r_kin / (1 + k·V²).
+    // k = understeerGradient[rad/g] / (g · wheelbase) is the stability factor [s²/m²]. Clamping the
+    // gradient to >= 0 keeps the denominator >= 1, so yawGain is always in (0, 1] — no mid-speed
+    // overshoot, no high-speed collapse, and no division by zero for any calibration.
+    float stabilityFactor = std::max(0.0f, activePhysics().understeerGradient) / (9.80665f * activePhysics().wheelbase);
+    float yawGain = 1.0f / (1.0f + stabilityFactor * V * V);
     float loadTransfer = 1.0f - (longitudinalG * 0.3f);
 
-    return expectedYawRadS * std::max(0.1f, yawGain) * std::max(0.1f, loadTransfer);
+    return expectedYawRadS * yawGain * std::max(0.1f, loadTransfer);
 }
 
 static void updateLaggedExpectedYaw(FilterState& fState, float expectedYawRadS, float V, float dt) {

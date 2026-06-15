@@ -43,8 +43,6 @@ void printActiveControlConfig() {
     printf("  %-45s : %.3f s\n", "Wheel Oscillation Filter Time Constant", cfg.wheelOscillationFilterTime);
     printf("  %-45s : %.2f m/s (%.1f km/h)\n", "Locked Wheel Margin (below ESP ref)", cfg.lockedWheelMarginMps, cfg.lockedWheelMarginMps * mpsToKmh);
     printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : %.4f\n", "Yaw Gain Linear Coeff", cfg.yawGainLinearCoeff);
-    printf("  %-45s : %.5f\n", "Yaw Gain Quadratic Coeff", cfg.yawGainQuadraticCoeff);
     printf("  %-45s : %.3f s\n", "Chassis Lag Max Delay", cfg.chassisLagMaxS);
     printf("  %-45s : %.3f s\n", "Chassis Lag Min Delay", cfg.chassisLagMinS);
     printf("  %-45s : %.4f\n", "Chassis Lag Scale factor", cfg.chassisLagScale);

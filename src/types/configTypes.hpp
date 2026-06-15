@@ -201,18 +201,6 @@ struct HaldexControlConfig {
     float lockedWheelMarginMps = 4.0f;
 
 
-
-    // --- KINEMATIC GAINS (YAW) ---
-
-    // Linear coefficient for the speed-dependent yaw gain.
-    // gain = 1 + linear × V + quadratic × V² — corrects the expected yaw rate at high speed.
-    float yawGainLinearCoeff = 0.054f;
-
-    // Quadratic coefficient for the yaw gain — compensates the nonlinear tire behavior
-    // (reduced grip at high speed leads to lower real yaw sensitivity).
-    float yawGainQuadraticCoeff = 0.0025f;
-
-
     // --- ADAPTIVE INERTIAL LAGS ---
 
     // Maximum chassis inertial lag [s] at low speed.
@@ -223,8 +211,8 @@ struct HaldexControlConfig {
     // At high speed the mechanics react faster; the lag is reduced automatically.
     float chassisLagMinS = 0.045f;
 
-    // Speed scale [1/m] for interpolating the chassis lag between min and max.
-    // lag = maxS × exp(−scale × V) — determines how fast the lag decreases with V.
+    // Speed scale [s per m/s] for the chassis lag — it falls off LINEARLY with speed and is
+    // clamped to [min, max]: lag = clamp(maxS − scale × V, minS, maxS).
     float chassisLagScale = 0.0144f;
 
 
