@@ -43,10 +43,6 @@ struct HaldexControlConfig {
     // even if the flag has already dropped. Keeps full AWD engagement on a standing start.
     float launchControlHoldTimeS = 1.5f;
 
-    // Debounce/holdoff filter [s] for the launch control flag from the CAN bus.
-    // Prevents false triggering on noisy or flickering signals.
-    float launchFlagHoldoffS = 0.10f;
-
     // Maximum steering wheel angle (steering column angle) [rad] while launch control is active.
     // Note: the value is a column angle, NOT a tire angle (unlike the parking parameters).
     // Default 0.52f ≈ ±30° wheel → ±2.07° tire at steeringRatio = 14.5.

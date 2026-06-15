@@ -18,7 +18,7 @@ void printActiveControlConfig() {
     printf("  %-45s : %.2f\n", "Steering Ratio", cfg.steeringRatio);
     printf("  %-45s : %s\n", "Steering Input Type", cfg.steeringInputIsColumnAngle ? "Column angle (steering wheel)" : "Tire angle (wheels)");
     printf("  %-45s : %.2f s\n", "Launch Control Hold Time", cfg.launchControlHoldTimeS);
-    printf("  %-45s : %.4f rad (%.1f deg column)\n", "Launch Max Steering (Column Angle)", cfg.launchSteeringMaxColumnRad, cfg.launchSteeringMaxColumnRad * 57.2958f);
+    printf("  %-45s : %.4f rad (%.1f deg column)\n", "Launch Max Steering (Column Angle)", cfg.launchSteeringMaxColumnRad, cfg.launchSteeringMaxColumnRad * radToDeg);
     printf("  %-45s : %.3f m/s\n", "Slip Trigger Threshold", cfg.slipTriggerThresholdMps);
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.2f %s\n", "Max Feedforward Lock Cap (Base+Torque)", cfg.maxFeedforwardLockCap, "%");

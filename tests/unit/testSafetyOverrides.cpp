@@ -106,24 +106,23 @@ TEST_F(SafetyOverridesTest, KickdownDoesNotBypassAbsHoldoffDuringPulseGap) {
     EXPECT_LT(finalHaldexOutput.targetLockPct, 1.0f); // no ratchet toward 100%
 }
 
-// launchFlagHoldoffS = 0.10s: over 5 cycles (50ms) of packet loss launch stays active
-TEST_F(SafetyOverridesTest, LaunchFlagHoldoffProtectsAgainstPacketLoss) {
+// The 1.5s launch hold bridges a brief flag dropout — launch stays active across lost cycles
+// without any separate flag debounce.
+TEST_F(SafetyOverridesTest, LaunchHoldBridgesFlagDropout) {
     processedSignalsLayer.normalizedThrottle = 0.90f;
     processedSignalsLayer.steeringAngleRad = 0.0f;
     rawCanInput.launchControlFlag = true;
 
-    // Activates launch → launchControlHoldTimer = 1.5s, holdoffTimer = 0.10s
+    // Activates launch → launchControlHoldTimer = 1.5s
     evaluateLaunchAndKickdown(0.5f, dt);
     EXPECT_TRUE(stateEstimationLayer.launchActive);
 
-    // Simulates 5 cycles of packet loss (50ms < 100ms holdoff)
+    // Flag drops for 5 cycles (50ms); the hold timer keeps launch active without re-arming
     rawCanInput.launchControlFlag = false;
     for (int i = 0; i < 5; i++) {
         evaluateLaunchAndKickdown(0.5f, dt);
     }
 
-    // holdoffTimer = 0.10 - 5*0.010 = 0.05 > 0 → debouncedLaunchFlag = true
-    // launch conditions still hold → holdTimer reset → launchActive = true
     EXPECT_TRUE(stateEstimationLayer.launchActive);
 }
 

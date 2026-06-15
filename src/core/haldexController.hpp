@@ -42,6 +42,9 @@ inline float clamp(float value, float minVal, float maxVal) {
 // Degrees → radians conversion factor.
 constexpr float degToRad = 0.0174532925f;
 
+// Radians → degrees conversion factor.
+constexpr float radToDeg = 57.29578f;
+
 // km/h → m/s conversion factor.
 constexpr float kmhToMps = 0.277777778f;
 

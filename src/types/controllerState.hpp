@@ -15,7 +15,6 @@ struct FilterState {
     float previousYawRateRadS = 0.0f;
     float filteredYawAccelRadS2 = 0.0f;
     float launchControlHoldTimer = 0.0f;
-    float launchFlagHoldoffTimer = 0.0f;
 
     bool absBrakeEventActive = false;
     float absBrakeEventEndTimer = 0.0f;

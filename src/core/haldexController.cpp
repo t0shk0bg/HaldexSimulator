@@ -348,8 +348,6 @@ float calculateFeedforwardTorqueLock(float wheelTorqueNm) {
 }
 
 float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, float escConfirm) {
-    const float radToDeg = 57.29578f;
-
     if (slipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS) {
         float rawUndersteerDelta = slipDeviationRadS - activeConfig().balanceUndersteerThresholdRadS;
         float deviationDegS = rawUndersteerDelta * radToDeg;
@@ -472,14 +470,9 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
         filterState.launchControlHoldTimer -= safeDt;
     }
 
-    if (rawCanInput.launchControlFlag) {
-        filterState.launchFlagHoldoffTimer = activeConfig().launchFlagHoldoffS;
-    } else if (filterState.launchFlagHoldoffTimer > 0.0f) {
-        filterState.launchFlagHoldoffTimer -= safeDt;
-    }
-
-    bool debouncedLaunchFlag = rawCanInput.launchControlFlag || (filterState.launchFlagHoldoffTimer > 0.0f);
-    bool launchConditionsMet = debouncedLaunchFlag && V < 2.0f && processedSignalsLayer.normalizedThrottle > 0.85f && std::abs(processedSignalsLayer.steeringAngleRad) < activeConfig().launchSteeringMaxColumnRad;
+    // The launch-control flag is a latched mode (stable while active), and launchControlHoldTimer
+    // already bridges any brief flag dropout, so the flag is consumed directly without a debounce.
+    bool launchConditionsMet = rawCanInput.launchControlFlag && V < 2.0f && processedSignalsLayer.normalizedThrottle > 0.85f && std::abs(processedSignalsLayer.steeringAngleRad) < activeConfig().launchSteeringMaxColumnRad;
 
     if (launchConditionsMet) {
         filterState.launchControlHoldTimer = activeConfig().launchControlHoldTimeS;
