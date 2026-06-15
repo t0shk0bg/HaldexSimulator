@@ -110,15 +110,13 @@ struct HaldexControlConfig {
     float maxReverseReactiveSlipLockCap = 85.0f;
 
 
-    // --- TEMPORAL STABILITY / SLEW RATE ---
+    // --- LOCK RELEASE SHAPING ---
 
-    // Maximum lock ramp-up rate [%/s].
-    // At 10 Hz = 6.67%/cycle — fast engagement when traction is needed.
-    float maxLockSlewRateUp = 666.67f;
-
-    // Maximum lock ramp-down rate [%/s].
-    // At 10 Hz = 1%/cycle — slow, smooth release for comfort and stability.
-    float maxLockSlewRateDown = 100.0f;
+    // Rate limit [%/s] for releasing lock when the driver lifts off (no brake) — a gentle
+    // anti-shunt coast-down. Engaging is instantaneous (the actuator pump sets the real rate), and
+    // under braking the release is also instantaneous (let the coupling open fast); this rate
+    // shapes only the off-throttle release.
+    float releaseRateDownPctS = 300.0f;
 
 
     // --- DYNAMIC CORRECTION GAINS ---
@@ -168,21 +166,6 @@ struct HaldexControlConfig {
 
     // ESP intervention torque [Nm] at which the proportional oversteer confirm reaches full strength.
     float escConfirmTorqueRefNm = 150.0f;
-
-
-    // --- ADAPTIVE ABS PARAMETERS BY SPEED ---
-
-    // Lower speed bound [m/s = 40 km/h] for ABS fade interpolation.
-    // Below this speed the floor ratio is at its maximum (absMaxFloorRatio).
-    float absSpeedLowThresholdMps = 11.11f;
-
-    // Upper speed bound [m/s = 120 km/h] for ABS fade interpolation.
-    // Above this speed the floor ratio tends toward the minimum (keeps less lock at high speed).
-    float absSpeedHighThresholdMps = 33.33f;
-
-    // Maximum fraction of the initial lock retained as the ABS fade floor [0–1].
-    // Reached at low speed; scales down toward 0 above absSpeedHighThresholdMps.
-    float absMaxFloorRatio = 0.35f;
 
 
     // --- SIGNAL FILTERING ---
@@ -272,14 +255,12 @@ struct HaldexControlConfig {
     float cornerEntryLockBoost = 25.0f;
 
 
-    // --- ABS FADE TIMING ---
+    // --- ABS DECOUPLE GUARD ---
 
-    // Time constant [s] of the exponential lock fade during ABS.
-    // lock(t) = floor + (initial − floor) × exp(−t / tau). Smaller value = faster fade.
-    float absFadeTauS = 0.060f;
-
-    // Holdoff [s] after the last ABS pulse before the end of the brake event.
-    // Until the timer expires the absInitialLock snapshot is kept — prevents ratcheting on a rapidly pulsing ABS.
+    // Continuous-OFF time [s] before an ABS event is considered ended. The ABS-active flag is
+    // event-level (it does not expose the internal valve pulses) but can flicker at event level on
+    // patchy/marginal grip; this holds the full-decouple across those short drop-outs so the coupling
+    // does not re-engage between them. Typical 0.2–0.5 s.
     float absEventHoldoffS = 0.300f;
 
 

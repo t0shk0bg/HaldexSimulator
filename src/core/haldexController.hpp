@@ -87,10 +87,10 @@ float calculateOutputAttenuation(float brakePressureBar);
 float calculatePredictiveLocks(float V);
 
 // ----------------------------------------------------------------------------
-// Safety limits and output filter
+// Safety limits and output stage
 // ----------------------------------------------------------------------------
-float applyAbsSafetyOverride(float currentTargetLock, float V, float safeDt);
-void applySlewRateFilter(float rawTargetLock, float safeDt);
+void updateAbsDecoupleGuard(float safeDt);
+void applyReleaseShaper(float rawTargetLock, float safeDt);
 bool evaluateLaunchAndKickdown(float V, float safeDt);
 
 // ----------------------------------------------------------------------------

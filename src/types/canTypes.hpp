@@ -59,7 +59,9 @@ struct CanInputLayer {
     // Drive-mode selector (0 = normal, non-zero = sport) — picks the active config set.
     int selectedDriveMode = 0;
 
-    // ABS actively modulating brake pressure — triggers the ABS lock-fade override.
+    // ABS regulation active (ESP_21 ABS_Bremsung, bit 56) — NOT the dashboard ABS lamp. Event-level:
+    // it stays raised for the whole event, not at the internal valve-modulation rate, but can flicker
+    // at event level on patchy/marginal grip. Triggers the full-decouple guard (lock commanded to 0).
     bool absActive = false;
 
     // ASR / traction-control intervention active.

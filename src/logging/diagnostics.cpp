@@ -25,8 +25,7 @@ void printActiveControlConfig() {
     printf("  %-45s : %.2f %s\n", "Max Lateral Dynamic Lock Cap", cfg.maxLateralDynamicLockCap, "%");
     printf("  %-45s : %.2f %s\n", "Max Reactive Slip Lock Cap", cfg.maxReactiveSlipLockCap, "%");
     printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : +%.2f %s/s\n", "Max Lock Slew Rate UP", cfg.maxLockSlewRateUp, "%");
-    printf("  %-45s : -%.2f %s/s\n", "Max Lock Slew Rate DOWN", cfg.maxLockSlewRateDown, "%");
+    printf("  %-45s : -%.2f %s/s\n", "Lock Release Rate (off-throttle)", cfg.releaseRateDownPctS, "%");
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.2f\n", "Chassis Balance Gain", cfg.chassisBalanceGain);
     printf("  %-45s : %.2f rad/s\n", "Slalom Transition Threshold (Steer Rate)", cfg.slalomTransitionThresholdRadS);
@@ -34,10 +33,6 @@ void printActiveControlConfig() {
     printf("  %-45s : %.4f rad/s\n", "Balance Oversteer Threshold", cfg.balanceOversteerThresholdRadS);
     printf("  %-45s : %.2f %s\n", "Balance Understeer Max Lock Limit", cfg.balanceUndersteerMaxLock, "%");
     printf("  %-45s : %.2f %s\n", "Balance Oversteer Max Release Limit", cfg.balanceOversteerMaxRelease, "%");
-    printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS Low Speed Threshold", cfg.absSpeedLowThresholdMps, cfg.absSpeedLowThresholdMps * mpsToKmh);
-    printf("  %-45s : %.2f m/s (%.1f km/h)\n", "ABS High Speed Threshold", cfg.absSpeedHighThresholdMps, cfg.absSpeedHighThresholdMps * mpsToKmh);
-    printf("  %-45s : %.2f %s\n", "ABS Max Floor Ratio (Dynamic Base)", cfg.absMaxFloorRatio * 100.0f, "%");
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.3f s\n", "Signal Filter Time Constant (V, Steer)", cfg.signalFilterTimeConstant);
     printf("  %-45s : %.3f s\n", "Wheel Oscillation Filter Time Constant", cfg.wheelOscillationFilterTime);
@@ -52,7 +47,7 @@ void printActiveControlConfig() {
     printf("  %-45s : %.4f rad\n", "Parking Deactivation Angle Floor", cfg.parkingDeactivationAngleRad);
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.2f %s\n", "Corner Entry Lock Boost", cfg.cornerEntryLockBoost, "%");
-    printf("  %-45s : %.3f s\n", "ABS Fade Time Constant", cfg.absFadeTauS);
+    printf("  %-45s : %.3f s\n", "ABS Decouple Holdoff", cfg.absEventHoldoffS);
     printf("  %-45s : %.1f bar\n", "Brake Attenuation Start Pressure", cfg.brakeAttenuationStartBar);
     printf("  %-45s : %.1f bar\n", "Brake Attenuation Range (full 100%%)", cfg.brakeAttenuationStartBar + cfg.brakeAttenuationRangeBar);
     printf("======================================================================\n\n");

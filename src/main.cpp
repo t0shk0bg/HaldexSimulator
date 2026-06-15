@@ -13,7 +13,7 @@ int main() {
     sportCfg.baseLockSpeedExponent = 2.5f;
     sportCfg.throttleProactiveGain = 80.0f;
     sportCfg.chassisBalanceGain = 3.0f;
-    sportCfg.maxLockSlewRateDown = 60.0f;
+    sportCfg.releaseRateDownPctS = 600.0f;
     sportCfg.cornerEntryLockBoost = 35.0f;
 
     // --- SPORT: Slip sensitivity ---

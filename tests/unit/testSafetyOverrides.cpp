@@ -17,58 +17,43 @@ class SafetyOverridesTest : public ::testing::Test {
     static constexpr float dt = 0.010f;
 };
 
-// Ramp-up ≤ maxLockSlewRateUp (666.67 %/s) × dt = 6.667% per cycle
-TEST_F(SafetyOverridesTest, SlewRateUpLimitedToMaxRate) {
+// Engaging is instantaneous — the up direction is not rate limited (the actuator pump is the limit).
+TEST_F(SafetyOverridesTest, EngageIsInstant) {
     finalHaldexOutput.targetLockPct = 0.0f;
-    applySlewRateFilter(100.0f, dt);
-    // desiredChange = 100, maxUp = 666.67 * 0.010 = 6.667
-    EXPECT_NEAR(finalHaldexOutput.targetLockPct, 6.667f, 0.01f);
+    applyReleaseShaper(80.0f, dt);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 80.0f);
 }
 
-// Ramp-down ≤ maxLockSlewRateDown (100 %/s) × dt = 1.0% per cycle
-TEST_F(SafetyOverridesTest, SlewRateDownLimitedToMaxRate) {
+// Off-throttle (no brake) release is rate limited to releaseRateDownPctS (300 %/s → 3% per cycle).
+TEST_F(SafetyOverridesTest, ReleaseRateLimitedWhenOffThrottle) {
     finalHaldexOutput.targetLockPct = 100.0f;
-    applySlewRateFilter(0.0f, dt);
-    // desiredChange = -100, maxDown = 100 * 0.010 = 1.0
-    EXPECT_NEAR(finalHaldexOutput.targetLockPct, 99.0f, 0.01f);
+    rawCanInput.brakePressure = 0.0f;
+    applyReleaseShaper(0.0f, dt);
+    EXPECT_NEAR(finalHaldexOutput.targetLockPct, 97.0f, 0.01f);
 }
 
-// absActive = false → pass-through: the function returns currentTargetLock unchanged
-TEST_F(SafetyOverridesTest, AbsOverridePassThroughWhenAbsInactive) {
-    rawCanInput.absActive = false;
-    float result = applyAbsSafetyOverride(50.0f, 15.0f, dt);
-    EXPECT_FLOAT_EQ(result, 50.0f);
+// Under braking (>= brakeAttenuationStartBar) the release is instant — open the coupling fast.
+TEST_F(SafetyOverridesTest, ReleaseInstantUnderBraking) {
+    finalHaldexOutput.targetLockPct = 100.0f;
+    rawCanInput.brakePressure = 30.0f;
+    applyReleaseShaper(0.0f, dt);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 }
 
-// absActive = true → absFadeLock decays exponentially from the initial value toward the floor
-TEST_F(SafetyOverridesTest, AbsOverrideFadesLockExponentially) {
-    finalHaldexOutput.targetLockPct = 60.0f;
+// ABS active forces full decouple (lock = 0) even with a high traction demand and no brake pressure.
+TEST_F(SafetyOverridesTest, AbsForcesFullDecoupleDespiteHighDemand) {
+    stateEstimationLayer = StateEstimationLayer{};
+    rawCanInput.gear = 1;
+    rawCanInput.vehicleSpeedKmh = 20.0f;
+    rawCanInput.throttlePct = 80.0f;
+    rawCanInput.gearboxInputTorqueNm = 300.0f;
+    rawCanInput.brakePressure = 0.0f; // no brake attenuation — only the guard can open the coupling
+    rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr = 20.0f;
+    rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 20.0f;
     rawCanInput.absActive = true;
 
-    // First cycle: initializes absFadeLock = 60, computes fade toward floor ≈ 12.6
-    // alpha = 0.010/(0.060+0.010) = 0.143 → result ≈ 53.2 < 60
-    float r1 = applyAbsSafetyOverride(60.0f, 20.0f, dt);
-    EXPECT_LT(r1, 60.0f);
-
-    // The second cycle continues the fade → r2 < r1
-    float r2 = applyAbsSafetyOverride(r1, 20.0f, dt);
-    EXPECT_LT(r2, r1);
-}
-
-// On a rapidly pulsing ABS (off phase < holdoff), the snapshot is not refreshed on reactivation
-TEST_F(SafetyOverridesTest, AbsBrakeEventHoldsSnapshotOnRapidReactivation) {
-    finalHaldexOutput.targetLockPct = 60.0f;
-    rawCanInput.absActive = true;
-    applyAbsSafetyOverride(60.0f, 20.0f, dt); // event start, snapshot = 60%
-
-    rawCanInput.absActive = false;
-    finalHaldexOutput.targetLockPct = 80.0f; // simulates recovery between pulses
-    applyAbsSafetyOverride(80.0f, 20.0f, dt); // timer = holdoff - dt, does not expire
-
-    rawCanInput.absActive = true;
-    EXPECT_FLOAT_EQ(filterState.absInitialLock, 60.0f); // snapshot did not rise to 80
-    float r = applyAbsSafetyOverride(80.0f, 20.0f, dt);
-    EXPECT_LT(r, 60.0f); // fade continues downward from pulse 1
+    haldexControllerExecutionTask(dt);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 }
 
 // kickdown = true → the function returns true regardless of speed
@@ -78,9 +63,9 @@ TEST_F(SafetyOverridesTest, KickdownAlwaysTriggersFullLock) {
     EXPECT_TRUE(result);
 }
 
-// Regression: kickdown must not bypass the ABS holdoff during an inter-pulse gap.
+// Regression: kickdown must not re-engage lock during an inter-pulse gap of an ABS event.
 // While the holdoff keeps absBrakeEventActive = true, a momentary absActive = false
-// (gap between ABS pulses) must NOT let kickdown force 100% and slew-ratchet the output.
+// (gap between ABS pulses) must keep the decouple guard holding the output at 0, not 100%.
 TEST_F(SafetyOverridesTest, KickdownDoesNotBypassAbsHoldoffDuringPulseGap) {
     stateEstimationLayer = StateEstimationLayer{};
     rawCanInput.gear = 2;
@@ -103,7 +88,7 @@ TEST_F(SafetyOverridesTest, KickdownDoesNotBypassAbsHoldoffDuringPulseGap) {
     }
 
     EXPECT_TRUE(filterState.absBrakeEventActive); // still inside the holdoff window
-    EXPECT_LT(finalHaldexOutput.targetLockPct, 1.0f); // no ratchet toward 100%
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f); // guard holds full decouple, not 100%
 }
 
 // The 1.5s launch hold bridges a brief flag dropout — launch stays active across lost cycles

@@ -14,12 +14,11 @@ struct FilterState {
     float laggedExpectedYawRadS = 0.0f;
     float launchControlHoldTimer = 0.0f;
 
+    // Latched ABS brake event: set on absActive, released only after absEventHoldoffS of continuous
+    // OFF, so it rides over the event-level flicker of the ABS flag on patchy grip. While active,
+    // the coupling is commanded fully open.
     bool absBrakeEventActive = false;
     float absBrakeEventEndTimer = 0.0f;
-
-    bool absFadeInitialized = false;
-    float absFadeLock = 0.0f;
-    float absInitialLock = 0.0f;
 
     // Estimated road grip ratio relative to dry [roadMuFloor–1.0]; learned at the friction limit
     // during ABS/ASR/ESC and relaxed toward a temperature ceiling between events.

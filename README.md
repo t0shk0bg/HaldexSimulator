@@ -48,7 +48,7 @@ Each control cycle runs through five stages:
 2. **State estimation** — slip between front and rear axles, yaw error, and available tire grip are derived from the filtered signals
 3. **Lock calculation** — proactive components (speed, throttle, cornering) are summed into a base lock demand
 4. **Modifiers** — the demand is scaled down for parking maneuvers, heavy braking, or low grip conditions; reactive slip adds directly on top when the axle difference exceeds the threshold
-5. **Safety overrides** — launch control and kickdown force 100%; ABS fades the lock smoothly to a floor value; a slew rate limiter ramps engagement up fast and release slow
+5. **Safety overrides** — launch control and kickdown force 100%; ABS commands the coupling fully open; engagement is instant (the actuator pump is the rate limit) and off-throttle release is gently rate-limited
 
 The output of each cycle is `targetLockPct` — a value from 0 to 100% sent to the Haldex coupling.
 
@@ -130,8 +130,8 @@ setupHaldexControl({ calib.configs[NORMAL], calib.configs[SPORT] });
 | Reactive slip          | `slipReactiveGain`, `slipTriggerThresholdMps`                 |
 | Slip compensation      | `steeringSlipCompensationEnabled`, `slipCompYawConfidenceFloor` |
 | Lateral dynamics       | `chassisBalanceGain`, `balanceUndersteerThresholdRadS`        |
-| Slew rate              | `maxLockSlewRateUp`, `maxLockSlewRateDown`                    |
-| ABS behaviour          | `absMaxFloorRatio`, `absFadeTauS`                             |
+| Lock release           | `releaseRateDownPctS`                                         |
+| ABS behaviour          | `absEventHoldoffS`                                            |
 | Parking / low speed    | `steeringReductionMaxAngleRad`, `parkingDeactivationAngleRad` |
 | Signal filtering       | `signalFilterTimeConstant`, `wheelOscillationFilterTime`      |
 

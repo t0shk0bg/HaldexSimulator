@@ -417,52 +417,38 @@ float calculatePredictiveLocks(float V) {
 }
 
 // ----------------------------------------------------------------------------
-// Safety limits and output filter
+// Safety limits and output stage
 // ----------------------------------------------------------------------------
-float applyAbsSafetyOverride(float currentTargetLock, float V, float safeDt) {
+// Latch the ABS brake event: set on absActive, release only after absEventHoldoffS of continuous
+// OFF. The ABS-active flag is event-level (not per valve pulse) but can flicker at event level on
+// patchy grip, so the holdoff rides over those drop-outs. The output stage commands the coupling
+// fully open (lock = 0) for the whole event; the actuator pump performs the fast physical release,
+// so no software fade is needed — the controller only stays out of ABS's way.
+void updateAbsDecoupleGuard(float safeDt) {
     if (rawCanInput.absActive) {
         filterState.absBrakeEventEndTimer = activeConfig().absEventHoldoffS;
-
-        if (!filterState.absBrakeEventActive) {
-            filterState.absInitialLock = finalHaldexOutput.targetLockPct;
-            filterState.absFadeLock = filterState.absInitialLock;
-            filterState.absBrakeEventActive = true;
-            filterState.absFadeInitialized = true;
-        }
-    } else {
+        filterState.absBrakeEventActive = true;
+    } else if (filterState.absBrakeEventActive) {
         filterState.absBrakeEventEndTimer -= safeDt;
 
         if (filterState.absBrakeEventEndTimer <= 0.0f) {
             filterState.absBrakeEventActive = false;
-            filterState.absFadeInitialized = false;
-            filterState.absInitialLock = 0.0f;
         }
-
-        return currentTargetLock;
     }
-
-    float absRange = activeConfig().absSpeedHighThresholdMps - activeConfig().absSpeedLowThresholdMps;
-    float speedFactor = (absRange > 0.01f) ? (V - activeConfig().absSpeedLowThresholdMps) / absRange : 0.0f;
-    float speedScale = clamp(1.0f - speedFactor, 0.0f, 1.0f);
-    float absFadeFloor = filterState.absInitialLock * activeConfig().absMaxFloorRatio * speedScale;
-    float alphaAbs = safeDt / (activeConfig().absFadeTauS + safeDt);
-    filterState.absFadeLock += alphaAbs * (absFadeFloor - filterState.absFadeLock);
-
-    return clamp(filterState.absFadeLock, 0.0f, 100.0f);
 }
 
-void applySlewRateFilter(float rawTargetLock, float safeDt) {
-    float desiredChange = rawTargetLock - finalHaldexOutput.targetLockPct;
-    float maxChangeUp = activeConfig().maxLockSlewRateUp * safeDt;
-    float maxChangeDown = activeConfig().maxLockSlewRateDown * safeDt;
+// Engaging is instantaneous (the actuator pump is the real rate limit) and release under braking is
+// instantaneous too (open the coupling fast). Only the off-throttle coast-down release is rate
+// limited, for a gentle anti-shunt feel.
+void applyReleaseShaper(float rawTargetLock, float safeDt) {
+    float change = rawTargetLock - finalHaldexOutput.targetLockPct;
+    bool braking = rawCanInput.brakePressure >= activeConfig().brakeAttenuationStartBar;
 
-    if (desiredChange > 0.0f) {
-        desiredChange = std::min(desiredChange, maxChangeUp);
-    } else {
-        desiredChange = std::max(desiredChange, -maxChangeDown);
+    if (change < 0.0f && !braking) {
+        change = std::max(change, -activeConfig().releaseRateDownPctS * safeDt);
     }
 
-    finalHaldexOutput.targetLockPct = clamp(finalHaldexOutput.targetLockPct + desiredChange, 0.0f, 100.0f);
+    finalHaldexOutput.targetLockPct = clamp(finalHaldexOutput.targetLockPct + change, 0.0f, 100.0f);
 }
 
 bool evaluateLaunchAndKickdown(float V, float safeDt) {
@@ -502,6 +488,7 @@ void haldexControllerExecutionTask(float dtSeconds) {
     float lockAccumulator = 0.0f;
 
     updateRoadMuEstimate(rawCanInput, filterState, V, safeDt);
+    updateAbsDecoupleGuard(safeDt);
 
     if (!rawCanInput.reverseGear) {
         estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, V, safeDt);
@@ -545,10 +532,15 @@ void haldexControllerExecutionTask(float dtSeconds) {
 
     float rawTargetLock = clamp(lockAccumulator, 0.0f, 100.0f) * (1.0f - normalAttenuation);
 
-    if (evaluateLaunchAndKickdown(V, safeDt) && !filterState.absBrakeEventActive) {
+    // Launch/kickdown still runs every cycle for its hold timer. Forcing 100% is harmless during an
+    // ABS event because the decouple guard below overrides the output to 0 regardless.
+    if (evaluateLaunchAndKickdown(V, safeDt)) {
         rawTargetLock = 100.0f;
     }
 
-    rawTargetLock = applyAbsSafetyOverride(rawTargetLock, V, safeDt);
-    applySlewRateFilter(rawTargetLock, safeDt);
+    if (filterState.absBrakeEventActive) {
+        finalHaldexOutput.targetLockPct = 0.0f;
+    } else {
+        applyReleaseShaper(rawTargetLock, safeDt);
+    }
 }
