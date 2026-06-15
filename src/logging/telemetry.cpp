@@ -5,14 +5,14 @@
 #include <cstdio>
 
 void sendHaldexTelemetryHeader() {
-    printf("LOCK_PCT,SLIP_DEV,CORNER,SLIP_MPS,REAR_OVRRN,ABS_EVT,DT,TORQUE_NM,"
+    printf("LOCK_DMD,SLIP_DEV,CORNER,SLIP_MPS,REAR_OVRRN,ABS_EVT,DT,TORQUE_NM,"
            "CONF,GRIP,BRAKE_P,BASE_LOCK,PRO_LOCK,REACT_LOCK,BAL_ADJ,"
            "SPD_KMH,WFL,WFR,WRL,WRR,THROT,BRAKE,STEER,GEAR,TORQ_ACT,"
-           "TORQ_REQ,MODE,ABS,ASR,ESC,LC,KD,BRAKEP2,YAW,LAT_G,LONG_G,ESC_OFF,SIDESLIP_RATE,ROAD_MU,ESP_TQ\n");
+           "TORQ_REQ,MODE,ABS,ASR,ESC,LC,KD,BRAKEP2,YAW,LAT_G,LONG_G,ESC_OFF,SIDESLIP_RATE,ROAD_MU,ESP_TQ,LOCK_HW\n");
 }
 
-void sendHaldexTelemetry(float safeDt) {
-    printf("%.1f,%.4f,%d,%.3f,%.3f,%d,%.4f,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%d,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%.1f,%.1f,%.2f,%.2f,%d,%.4f,%.3f,%.1f\n",
+void sendHaldexTelemetry(float safeDt, float achievedLockPct) {
+    printf("%.1f,%.4f,%d,%.3f,%.3f,%d,%.4f,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%d,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%.1f,%.1f,%.2f,%.2f,%d,%.4f,%.3f,%.1f,%.1f\n",
            finalHaldexOutput.targetLockPct,                   // 1
            stateEstimationLayer.chassisSlipDeviationRadS,     // 2
            stateEstimationLayer.cornerEntryPredicted ? 1 : 0, // 3
@@ -52,6 +52,7 @@ void sendHaldexTelemetry(float safeDt) {
            rawCanInput.escOff ? 1 : 0,                        // 37
            stateEstimationLayer.sideslipRateRadS,             // 38
            filterState.roadMuRatio,                           // 39
-           rawCanInput.espInterventionTorqueNm                // 40
+           rawCanInput.espInterventionTorqueNm,               // 40
+           achievedLockPct                                    // 41
     );
 }

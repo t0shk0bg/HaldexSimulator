@@ -14,9 +14,10 @@ add_executable(haldex_tests
     unit/testLockCalculation.cpp
     unit/testSafetyOverrides.cpp
     simulation/frozenSensorTest.cpp
+    simulation/actuatorModelTest.cpp
 )
 
-target_link_libraries(haldex_tests PRIVATE haldex_core GTest::gtest_main)
+target_link_libraries(haldex_tests PRIVATE haldex_sim GTest::gtest_main)
 target_include_directories(haldex_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 include(GoogleTest)

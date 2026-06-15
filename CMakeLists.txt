@@ -18,9 +18,21 @@ target_compile_options(haldex_core PRIVATE
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -O2>
 )
 
+# Simulation layer — actuator (pump) plant model + sim rig. Depends on the controller; the
+# controller never depends on this. Used by the app and the tests, not the deployed library.
+add_library(haldex_sim STATIC
+    src/sim/haldexActuatorModel.cpp
+    src/sim/haldexSimRig.cpp
+)
+target_link_libraries(haldex_sim PUBLIC haldex_core)
+target_compile_options(haldex_sim PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/W3 /O2>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -O2>
+)
+
 # Main executable
 add_executable(haldex src/main.cpp)
-target_link_libraries(haldex PRIVATE haldex_core)
+target_link_libraries(haldex PRIVATE haldex_sim)
 
 # Tests — require git for FetchContent of GTest
 find_program(GIT_EXECUTABLE git)

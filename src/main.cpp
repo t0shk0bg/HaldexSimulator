@@ -1,6 +1,7 @@
 #include "core/haldexController.hpp"
 #include "logging/diagnostics.hpp"
 #include "logging/telemetry.hpp"
+#include "sim/haldexSimRig.hpp"
 
 #include <cmath>
 
@@ -72,8 +73,8 @@ int main() {
         rawCanInput.escOff = false;
         rawCanInput.selectedDriveMode = 0;
 
-        haldexControllerExecutionTask(dt);
-        sendHaldexTelemetry(dt);
+        float achievedLock = runHaldexSimCycle(dt);
+        sendHaldexTelemetry(dt, achievedLock);
     }
 
     return 0;
