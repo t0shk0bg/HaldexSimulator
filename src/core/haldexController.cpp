@@ -135,23 +135,12 @@ void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& p
     processed.yawRateRadS = input.yawRateDegS * degToRad;
 }
 
-float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, float dt) {
-    float rawAccelRadS2 = (currentYawRateRadS - fState.previousYawRateRadS) / dt;
-    fState.previousYawRateRadS = currentYawRateRadS;
-
-    float alpha = dt / (activeConfig().yawAccelFilterTime + dt);
-    fState.filteredYawAccelRadS2 += alpha * (rawAccelRadS2 - fState.filteredYawAccelRadS2);
-
-    return fState.filteredYawAccelRadS2;
-}
-
 // ----------------------------------------------------------------------------
 // Dynamic state estimation
 // ----------------------------------------------------------------------------
 void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt) {
     float steerRateDeg = activeConfig().steeringInputIsColumnAngle ? input.steeringWheelRateDegS : input.steeringWheelRateDegS * activeConfig().steeringRatio;
     state.steeringRateRadS = steerRateDeg * degToRad;
-    state.yawAccelRadS2 = calculateFilteredYawAccel(processed.yawRateRadS, fState, dt);
 
     float dynamicThresholdRadS = clamp(2.44f - (V * 0.043f), 1.04f, 2.44f);
     bool steeringTrigger = std::abs(state.steeringRateRadS) > dynamicThresholdRadS;

@@ -200,11 +200,6 @@ struct HaldexControlConfig {
     // are always kept — a wheel above the reference is real wheelspin, never excluded.
     float lockedWheelMarginMps = 4.0f;
 
-    // Time constant [s] for filtering the derivative of the yaw rate (yaw acceleration).
-    // Kept short: the MK100 IPB already HW-conditions yaw (RMS ~0.1-0.2 deg/s), so heavy
-    // smoothing is unnecessary and would add lag to this leading-indicator signal.
-    // Diagnostic only for now: yaw acceleration is computed and logged, not yet used in control.
-    float yawAccelFilterTime = 0.012f;
 
 
     // --- KINEMATIC GAINS (YAW) ---

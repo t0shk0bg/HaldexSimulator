@@ -12,8 +12,6 @@ struct SignalProcessingLayer {
 
 struct FilterState {
     float laggedExpectedYawRadS = 0.0f;
-    float previousYawRateRadS = 0.0f;
-    float filteredYawAccelRadS2 = 0.0f;
     float launchControlHoldTimer = 0.0f;
 
     bool absBrakeEventActive = false;
@@ -44,7 +42,6 @@ struct StateEstimationLayer {
     float wheelDataConfidence = 1.0f;
     float dynamicSlipGain = 0.0f;
     float steeringRateRadS = 0.0f;
-    float yawAccelRadS2 = 0.0f;
     float kinematicYawConfidence = 1.0f;
 
     // Telemetry cache

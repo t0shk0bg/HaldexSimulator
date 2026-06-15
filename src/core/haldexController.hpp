@@ -62,7 +62,6 @@ void updateDriveModeFromCan(const CanInputLayer& input);
 // Signal processing
 // ----------------------------------------------------------------------------
 void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt);
-float calculateFilteredYawAccel(float currentYawRateRadS, FilterState& fState, float dt);
 
 // ----------------------------------------------------------------------------
 // Dynamic state estimation
