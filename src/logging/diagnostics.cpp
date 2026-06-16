@@ -65,11 +65,10 @@ void printVehiclePhysicsConfig() {
     printf("  %-45s : %.2f G\n", "Tire Maximum Lateral Grip Limit", physConfig.tireMaxLateralG);
     printf("  %-45s : %.2f G\n", "Tire Maximum Longitudinal Grip Limit", physConfig.tireMaxLongG);
     printf("----------------------------------------------------------------------\n");
-    printf("  %-45s : %.3f / %.3f\n", "Final Drive Ratios (Axle 1 / Axle 2)", physConfig.finalDrive1, physConfig.finalDrive2);
-    printf("  Gear Ratios Grid:\n");
+    printf("  Gear Ratio x Final Drive Grid:\n");
 
     for (int i = 1; i <= 7; i++) {
-        printf("    %-43s [Gear %d] : %.3f\n", "", i, physConfig.gearRatios[i]);
+        printf("    %-43s [Gear %d] : %.3f x %.3f\n", "", i, physConfig.gears[i].ratio, physConfig.gears[i].finalDrive);
     }
 
     printf("======================================================================\n\n");

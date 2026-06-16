@@ -15,15 +15,20 @@ HaldexCommandOutput finalHaldexOutput;
 // ----------------------------------------------------------------------------
 // Internal helpers (file-local)
 // ----------------------------------------------------------------------------
-// Minimum speed [m/s = 15 km/h] below which the kinematic yaw model is unreliable
+
+// Minimum speed below which the kinematic yaw model is unreliable
 // (noisy sensors, small angles); chassis lag tracking and validation are disabled.
 static constexpr float kChassisDynamicsMinSpeedMps = 4.16f;
 
-// Maximum speed [m/s = 180 km/h] above which the steering-based kinematic deviation is no longer
+// Maximum speed above which the steering-based kinematic deviation is no longer
 // trusted: r_kin scales with V, so even a small steering-zero error becomes a large false yaw
 // error. Above this the oversteer/understeer classification falls back to the lateral-accel onset
 // and wheel-slip paths (which do not depend on the steering angle).
 static constexpr float kKinematicModelMaxSpeedMps = 50.0f;
+
+static constexpr float kNominalCycleTimeS = 0.010f;                // 100 Hz control loop, in step with the CAN frames
+static constexpr float kMinCycleTimeS = 0.001f;                    // guard dt <= 0
+static constexpr float kMaxCycleTimeS = 5.0f * kNominalCycleTimeS; // cap dropped-frame spike
 
 static float calculateChassisSlipDeviation(float laggedExpectedYawRadS, float realYawRadS, float vehicleSpeedMps, float steeringAngleRad) {
     if (std::abs(steeringAngleRad) <= 0.02f || vehicleSpeedMps <= 5.5f || vehicleSpeedMps > kKinematicModelMaxSpeedMps) {
@@ -37,10 +42,6 @@ static float calculateKinematicExpectedYaw(float currentSteerAngleRad, float V, 
     float steeringAtTiresRad = currentSteerAngleRad / activeConfig().steeringRatio;
     float expectedYawRadS = (steeringAtTiresRad * V) / activePhysics().wheelbase;
 
-    // Steady-state understeer model: r_ss = r_kin / (1 + k·V²).
-    // k = understeerGradient[rad/g] / (g · wheelbase) is the stability factor [s²/m²]. Clamping the
-    // gradient to >= 0 keeps the denominator >= 1, so yawGain is always in (0, 1] — no mid-speed
-    // overshoot, no high-speed collapse, and no division by zero for any calibration.
     float stabilityFactor = std::max(0.0f, activePhysics().understeerGradient) / (9.80665f * activePhysics().wheelbase);
     float yawGain = 1.0f / (1.0f + stabilityFactor * V * V);
     float loadTransfer = 1.0f - (longitudinalG * 0.3f);
@@ -103,9 +104,14 @@ void setupHaldexControl(std::initializer_list<HaldexControlConfig> configsList) 
 
 void setupVehiclePhysics(const VehiclePhysicsConfig& newPhysCfg) {
     physConfig = newPhysCfg;
-    float fd1Max = physConfig.engineMaxTorque * physConfig.gearRatios[1] * physConfig.finalDrive1 * physConfig.drivetrainEfficiency;
-    float fd2Max = physConfig.engineMaxTorque * physConfig.gearRatios[5] * physConfig.finalDrive2 * physConfig.drivetrainEfficiency;
-    physConfig.maxWheelTorque = std::max(fd1Max, fd2Max);
+
+    float maxOverallRatio = 0.0f;
+    for (int gear = 1; gear <= 7; gear++) {
+        const GearDrive& gd = physConfig.gears[gear];
+        maxOverallRatio = std::max(maxOverallRatio, gd.ratio * gd.finalDrive);
+    }
+
+    physConfig.maxWheelTorque = physConfig.engineMaxTorque * maxOverallRatio * physConfig.drivetrainEfficiency;
 }
 
 void updateDriveModeFromCan(const CanInputLayer& input) {
@@ -170,9 +176,6 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
         state.sideslipRateRadS = 0.0f;
     }
 
-    // On a rough road the lateral accel is bump-noisy, so the onset can false-fire. Suppress it only
-    // with ESC on, where a false oversteer release would actually engage — with ESC off the release
-    // is disabled anyway, so the early detection is kept for the driver.
     bool roughActive = input.roughRoadValid && input.roughRoadDetected && !input.escOff;
     bool oversteerOnset = (onsetExcessRadS > activeConfig().oversteerOnsetThresholdRadS) && (std::abs(state.steeringRateRadS) < activeConfig().slalomTransitionThresholdRadS) && !roughActive;
     bool kinematicOversteer = isOversteerActive(state.chassisSlipDeviationRadS);
@@ -199,11 +202,6 @@ void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state
         return;
     }
 
-    // Source torque: with a valid drive-torque domain, use the gearbox input torque (post-clutch,
-    // accurate through DSG slip) raised to the look-ahead preview, which pre-charges the coupling
-    // before the torque arrives. The gearbox torques carry no own quality bit, but they are derived
-    // from the engine torque structure that MO_QBit validates, so driveTorqueValid covers them too.
-    // When invalid, fall back to a throttle-based estimate rather than dropping the proactive lock.
     float sourceTorqueNm;
     if (input.driveTorqueValid) {
         sourceTorqueNm = std::max(input.gearboxInputTorqueNm, input.gearboxPreviewTorqueNm);
@@ -211,9 +209,8 @@ void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state
         sourceTorqueNm = clamp(input.throttlePct * 0.01f, 0.0f, 1.0f) * activePhysics().engineMaxTorque;
     }
 
-    float iGear = activePhysics().gearRatios[input.gear];
-    float iFinal = (input.gear <= 4) ? activePhysics().finalDrive1 : activePhysics().finalDrive2;
-    state.anticipatedWheelTorqueNm = clamp(sourceTorqueNm, 0.0f, activePhysics().engineMaxTorque) * iGear * iFinal * activePhysics().drivetrainEfficiency;
+    const GearDrive& gd = activePhysics().gears[input.gear];
+    state.anticipatedWheelTorqueNm = clamp(sourceTorqueNm, 0.0f, activePhysics().engineMaxTorque) * gd.ratio * gd.finalDrive * activePhysics().drivetrainEfficiency;
 }
 
 void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps) {
@@ -283,22 +280,16 @@ void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLaye
     state.rearOverrunSlipMps *= state.wheelDataConfidence;
 }
 
-// Learn the road grip ratio (relative to dry) from the friction limit revealed by an ABS/ASR/ESC
-// intervention; between interventions relax toward a temperature-appropriate ceiling.
 void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float V, float dt) {
     bool atLimit = input.absActive || input.asrInterventionActive || input.escInterventionActive;
 
     if (atLimit && V > 2.0f) {
-        // At the limit the operating point lies on the current friction ellipse, so its
-        // dry-normalized radius is exactly the grip ratio relative to dry.
         float longN = input.longitudinalAccelG / activePhysics().tireMaxLongG;
         float latN = input.lateralAccelG / activePhysics().tireMaxLateralG;
         float measured = clamp(std::sqrt(longN * longN + latN * latN), activeConfig().roadMuFloor, 1.0f);
         float alphaUpdate = dt / (activeConfig().roadMuUpdateTimeS + dt);
         fState.roadMuRatio += alphaUpdate * (measured - fState.roadMuRatio);
     } else {
-        // No fresh observation: relax toward full dry grip when warm, or a cautious cap when cold,
-        // so a stale estimate can never over-trust the available grip.
         bool cold = input.ambientTempValid && input.ambientTempC <= activeConfig().roadMuColdThresholdC;
         float ceiling = cold ? activeConfig().roadMuColdCeiling : 1.0f;
         float alphaRelax = dt / (activeConfig().roadMuRelaxTimeS + dt);
@@ -314,8 +305,6 @@ void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingL
     if (input.escOff) {
         state.tireGripAvailablePct = 1.0f;
     } else {
-        // The dry friction limits are scaled by the learned road grip ratio, so the margin reflects
-        // proximity to the actual surface limit rather than a fixed dry assumption.
         float longN = input.longitudinalAccelG / (activePhysics().tireMaxLongG * roadMuRatio);
         float latN = input.lateralAccelG / (activePhysics().tireMaxLateralG * roadMuRatio);
         float gripSquared = 1.0f - (longN * longN + latN * latN);
@@ -341,8 +330,6 @@ float calculateBaseSpeedLock(float speedMps) {
 }
 
 float calculateFeedforwardTorqueLock(float wheelTorqueNm) {
-    // wheelTorqueNm already reflects the real transmitted torque (gearbox input), so no separate
-    // actual/requested reality discount is applied — that would double-count the delivery shortfall.
     float normalized = wheelTorqueNm / std::max(10.0f, activePhysics().maxWheelTorque);
     return clamp(normalized * activeConfig().throttleProactiveGain, 0.0f, activeConfig().throttleProactiveGain);
 }
@@ -361,8 +348,6 @@ float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool esc
         }
 
         float deviationDegS = oversteerMagnitudeRadS * radToDeg;
-        // Confirm strength: the proportional/directional ESP confirm (escConfirm, 0..1) or the binary
-        // rear-overrun wheel confirm, whichever is stronger; it scales the gain from 1.0 to the ceiling.
         float wheelConfirm = (rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps) ? 1.0f : 0.0f;
         float confirmStrength = std::max(escConfirm, wheelConfirm);
         float gain = 1.0f + confirmStrength * (activeConfig().oversteerDualConfirmGain - 1.0f);
@@ -395,10 +380,6 @@ float calculatePredictiveLocks(float V) {
     stateEstimationLayer.proactiveTorqueLock = calculateFeedforwardTorqueLock(stateEstimationLayer.anticipatedWheelTorqueNm);
     float feedforwardLock = clamp(stateEstimationLayer.baseSpeedLock + stateEstimationLayer.proactiveTorqueLock, 0.0f, activeConfig().maxFeedforwardLockCap);
 
-    // Proportional + directional ESP oversteer confirm. SIGN CONVENTION: BR_Eingriffsmoment opposes
-    // the yaw during an oversteer correction (ESP brakes the outer front to shed the excess yaw), so
-    // espTorque * yawRate < 0 marks an oversteer-correcting intervention; > 0 is an understeer
-    // correction and must NOT confirm oversteer. Verify this sign convention against the CAN matrix.
     bool oversteerCorrecting = (rawCanInput.espInterventionTorqueNm * processedSignalsLayer.yawRateRadS) < 0.0f;
     float escConfirm = (rawCanInput.escInterventionActive && oversteerCorrecting) ? clamp(std::abs(rawCanInput.espInterventionTorqueNm) / std::max(activeConfig().escConfirmTorqueRefNm, 1.0f), 0.0f, 1.0f) : 0.0f;
 
@@ -419,11 +400,6 @@ float calculatePredictiveLocks(float V) {
 // ----------------------------------------------------------------------------
 // Safety limits and output stage
 // ----------------------------------------------------------------------------
-// Latch the ABS brake event: set on absActive, release only after absEventHoldoffS of continuous
-// OFF. The ABS-active flag is event-level (not per valve pulse) but can flicker at event level on
-// patchy grip, so the holdoff rides over those drop-outs. The output stage commands the coupling
-// fully open (lock = 0) for the whole event; the actuator pump performs the fast physical release,
-// so no software fade is needed — the controller only stays out of ABS's way.
 void updateAbsDecoupleGuard(float safeDt) {
     if (rawCanInput.absActive) {
         filterState.absBrakeEventEndTimer = activeConfig().absEventHoldoffS;
@@ -437,9 +413,6 @@ void updateAbsDecoupleGuard(float safeDt) {
     }
 }
 
-// Engaging is instantaneous (the actuator pump is the real rate limit) and release under braking is
-// instantaneous too (open the coupling fast). Only the off-throttle coast-down release is rate
-// limited, for a gentle anti-shunt feel.
 void applyReleaseShaper(float rawTargetLock, float safeDt) {
     float change = rawTargetLock - finalHaldexOutput.targetLockPct;
     bool braking = rawCanInput.brakePressure >= activeConfig().brakeAttenuationStartBar;
@@ -456,8 +429,6 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
         filterState.launchControlHoldTimer -= safeDt;
     }
 
-    // The launch-control flag is a latched mode (stable while active), and launchControlHoldTimer
-    // already bridges any brief flag dropout, so the flag is consumed directly without a debounce.
     bool launchConditionsMet = rawCanInput.launchControlFlag && V < 2.0f && processedSignalsLayer.normalizedThrottle > 0.85f && std::abs(processedSignalsLayer.steeringAngleRad) < activeConfig().launchSteeringMaxColumnRad;
 
     if (launchConditionsMet) {
@@ -473,7 +444,7 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
 // Main loop
 // ----------------------------------------------------------------------------
 float prepareCycleMetrics(float dtSeconds, float& safeDt, float& normalAttenuation) {
-    safeDt = clamp(dtSeconds, 0.001f, 0.050f);
+    safeDt = clamp(dtSeconds, kMinCycleTimeS, kMaxCycleTimeS);
     updateDriveModeFromCan(rawCanInput);
     processSignalsFiltered(rawCanInput, processedSignalsLayer, safeDt);
     normalAttenuation = calculateOutputAttenuation(rawCanInput.brakePressure);
@@ -492,16 +463,17 @@ void haldexControllerExecutionTask(float dtSeconds) {
 
     if (!rawCanInput.reverseGear) {
         estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, V, safeDt);
-        estimateWheelTorque(rawCanInput, stateEstimationLayer);
-        estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
-        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V, filterState.roadMuRatio);
-        lockAccumulator = calculatePredictiveLocks(V);
     } else {
         stateEstimationLayer.kinematicYawConfidence = 1.0f;
-        estimateWheelTorque(rawCanInput, stateEstimationLayer);
-        estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
-        estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V, filterState.roadMuRatio);
+    }
 
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    estimateReactiveSlip(rawCanInput, processedSignalsLayer, stateEstimationLayer, V);
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, V, filterState.roadMuRatio);
+
+    if (!rawCanInput.reverseGear) {
+        lockAccumulator = calculatePredictiveLocks(V);
+    } else {
         stateEstimationLayer.baseSpeedLock = 0.0f;
         stateEstimationLayer.proactiveTorqueLock = 0.0f;
         stateEstimationLayer.chassisBalanceAdjustment = 0.0f;
@@ -532,8 +504,6 @@ void haldexControllerExecutionTask(float dtSeconds) {
 
     float rawTargetLock = clamp(lockAccumulator, 0.0f, 100.0f) * (1.0f - normalAttenuation);
 
-    // Launch/kickdown still runs every cycle for its hold timer. Forcing 100% is harmless during an
-    // ABS event because the decouple guard below overrides the output to 0 regardless.
     if (evaluateLaunchAndKickdown(V, safeDt)) {
         rawTargetLock = 100.0f;
     }

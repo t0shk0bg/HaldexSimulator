@@ -1,5 +1,13 @@
 #pragma once
 
+// One drive-path entry: a gear ratio and the final drive of the output shaft that gear sits on.
+// The transverse dual-clutch boxes split gears across two output shafts with different final
+// drives, so each gear carries its own pair.
+struct GearDrive {
+    float ratio;      // gear ratio [—]
+    float finalDrive; // final-drive ratio of this gear's output shaft [—]
+};
+
 struct VehiclePhysicsConfig {
     // Vehicle mass [kg]. Used to compute load transfer under acceleration/braking,
     // which affects the load distribution between the axles.
@@ -13,19 +21,20 @@ struct VehiclePhysicsConfig {
     // the prop shaft and the differentials when transferring torque to the wheels.
     float drivetrainEfficiency = 0.91f;
 
-    // Gear ratios for 8 gears [—].
-    // Index 0 = neutral/reverse (0.000, not used for torque).
-    // Indices 1–7 = first to seventh forward gear.
-    // Multiplied by final drive and the engine torque, they give the wheel torque.
-    float gearRatios[8] = {0.000f, 3.563f, 2.526f, 1.679f, 1.022f, 0.788f, 0.761f, 0.634f};
-
-    // Final drive ratio [—] — transverse configuration (front axle).
-    // Multiplies the gearbox output before the front axle differential.
-    float finalDrive1 = 4.059f;
-
-    // Haldex/rear differential ratio [—].
-    // Multiplies the rear axle torque when computing the expected wheel torque.
-    float finalDrive2 = 3.130f;
+    // Gear drive table {gear ratio, final drive of that gear's output shaft}.
+    // Index 0 = reverse, 1–7 = forward gears. For the DQ380/381/500 layout: shaft 1 carries gears
+    // 1, 4, 5, R; shaft 2 carries gears 2, 3, 6, 7 — only the numbers change between these boxes.
+    // Reverse (0) is populated for future use; the current logic applies no lock in reverse.
+    GearDrive gears[8] = {
+        {2.789f, 4.059f}, // R (shaft 1)
+        {3.562f, 4.059f}, // 1 (shaft 1)
+        {2.526f, 3.450f}, // 2 (shaft 2)
+        {1.678f, 3.450f}, // 3 (shaft 2)
+        {1.022f, 4.059f}, // 4 (shaft 1)
+        {0.788f, 4.059f}, // 5 (shaft 1)
+        {0.761f, 3.450f}, // 6 (shaft 2)
+        {0.635f, 3.450f}, // 7 (shaft 2)
+    };
 
     // Vehicle wheelbase [m] — the distance between the front and rear axles.
     // Used in the kinematic model: expected_yaw = (δ / ratio) × V / wheelbase.
@@ -46,9 +55,8 @@ struct VehiclePhysicsConfig {
     // Near this value under throttle or braking the lateral grip is strongly reduced.
     float tireMaxLongG = 0.95f;
 
-    // Maximum wheel torque [Nm]. Filled automatically by setupVehiclePhysics()
-    // as the larger of two drivetrain paths: engineMaxTorque × drivetrainEfficiency ×
-    // max(gearRatios[1] × finalDrive1, gearRatios[5] × finalDrive2).
-    // Used to normalize anticipatedWheelTorqueNm to the 0–1 range.
+    // Maximum wheel torque [Nm]. Filled automatically by setupVehiclePhysics() as engineMaxTorque ×
+    // drivetrainEfficiency × the largest per-gear overall ratio (gear ratio × that gear's final
+    // drive). Used to normalize anticipatedWheelTorqueNm to the 0–1 range.
     float maxWheelTorque = 0.0f;
 };

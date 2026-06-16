@@ -10,6 +10,8 @@ The goal is to run the production controller code on a PC, feed it real CAN bus 
 
 > **Note.** This controller is developed for the **Continental MK100 IPB** ABS/ESC module.
 
+> **Note.** The drivetrain model (per-gear ratios and final drives) is built for the transverse DSG gearboxes **DQ380 / DQ381 / DQ500**.
+
 ---
 
 ## How it works
@@ -150,8 +152,7 @@ setupVehiclePhysics(phys);
 |---------------------|------------------------------------------------------|
 | `massKg`            | Vehicle mass — affects load transfer calculations    |
 | `engineMaxTorque`   | Peak engine torque, used to normalize feedforward    |
-| `gearRatios[8]`     | Gear ratios 1–7, used to compute wheel torque        |
-| `finalDrive1/2`     | Front and rear final drive ratios                    |
+| `gears[8]`          | Per-gear `{ratio, final drive}`, used for wheel torque |
 | `wheelbase`         | Axle distance — used in the kinematic yaw model      |
 | `tireMaxLateralG`   | Friction ellipse lateral limit                       |
 | `tireMaxLongG`      | Friction ellipse longitudinal limit                  |

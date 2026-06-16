@@ -26,13 +26,29 @@ TEST_F(StateEstimationTest, WheelTorqueZeroInNeutral) {
     EXPECT_FLOAT_EQ(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
 }
 
-// gear 1, 400 Nm gearbox input → 400 * ratio[1]=3.563 * fd1=4.059 * eff=0.91 ≈ 5264 Nm
+// gear 1 (output shaft 1, FD 4.059), 400 Nm gearbox input → 400 * 3.562 * 4.059 * 0.91 ≈ 5263 Nm
 TEST_F(StateEstimationTest, WheelTorqueGear1At400Nm) {
     rawCanInput.gear = 1;
     rawCanInput.gearboxInputTorqueNm = 400.0f;
     estimateWheelTorque(rawCanInput, stateEstimationLayer);
-    // 400 * 3.563 * 4.059 * 0.91 ≈ 5264 Nm
-    EXPECT_NEAR(stateEstimationLayer.anticipatedWheelTorqueNm, 5264.0f, 20.0f);
+    EXPECT_NEAR(stateEstimationLayer.anticipatedWheelTorqueNm, 5263.0f, 20.0f);
+}
+
+// Per-gear final drive (DQ380/381/500 shaft layout): gear 5 is on shaft 1 (FD 4.059), gear 6 on
+// shaft 2 (FD 3.450) — so gear 5 sees the higher final drive.
+TEST_F(StateEstimationTest, WheelTorqueUsesPerGearFinalDrive) {
+    rawCanInput.gearboxInputTorqueNm = 200.0f;
+
+    rawCanInput.gear = 5;
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    float g5 = stateEstimationLayer.anticipatedWheelTorqueNm; // 200 * 0.788 * 4.059 * 0.91 ≈ 582
+
+    rawCanInput.gear = 6;
+    estimateWheelTorque(rawCanInput, stateEstimationLayer);
+    float g6 = stateEstimationLayer.anticipatedWheelTorqueNm; // 200 * 0.761 * 3.450 * 0.91 ≈ 478
+
+    EXPECT_NEAR(g5, 582.1f, 3.0f);
+    EXPECT_NEAR(g6, 477.8f, 3.0f);
 }
 
 // Invalid engine-torque quality bit → throttle-based fallback drives the estimate (not zero),

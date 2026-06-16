@@ -33,7 +33,7 @@ int main() {
     printActiveControlConfig();
     sendHaldexTelemetryHeader();
 
-    // Simulation loop: 100 Hz, 5 seconds
+    // Simulation loop: 100 Hz, 2 seconds
     const float dt = 0.010f;
     const int cycles = 200;
 

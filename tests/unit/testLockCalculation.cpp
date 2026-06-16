@@ -30,8 +30,8 @@ TEST_F(LockCalculationTest, TorqueLockZeroAtNoTorque) {
 
 // wheel_torque = maxWheelTorque → normalized = 1.0 → lock = throttleProactiveGain (60%)
 TEST_F(LockCalculationTest, TorqueLockMaxAtFullTorque) {
-    // physConfig.maxWheelTorque is computed by setupVehiclePhysics
-    // maxWheelTorque = max(fd1Max, fd2Max) ≈ 5264 Nm → normalized 1.0 → 60%
+    // physConfig.maxWheelTorque is computed by setupVehiclePhysics (largest per-gear overall ratio,
+    // gear 1 → ~5263 Nm) → normalized 1.0 → 60%
     EXPECT_NEAR(calculateFeedforwardTorqueLock(physConfig.maxWheelTorque), 60.0f, 0.01f);
 }
 
