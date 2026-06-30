@@ -3,275 +3,211 @@
 enum class DriveMode : int {
     NORMAL = 0,
     SPORT = 1,
-    COUNT // Number of modes — used only for array sizing, not a valid mode
+    COUNT // array sizing only, not a valid mode
 };
 
 struct HaldexControlConfig {
     // --- BASE AND DYNAMIC LOCK PARAMETERS ---
 
-    // Base lock at 0 m/s [%]. At launch and low speed the Haldex is pre-engaged.
-    float baseLockLowSpeed = 35.0f;
+    // Base lock at 0 m/s [%].
+    float baseLockLowSpeed = 20.0f;
 
-    // Speed [m/s = 95 km/h] at which the base lock fades linearly/exponentially to 0%.
-    // Above this value the base lock component does not contribute — the vehicle is stable on the highway.
+    // Speed [m/s] at which the base lock fades to 0%.
     float baseLockHighSpeedCutMps = 26.38f;
 
-    // Exponent of the power law for fading out the base lock as speed increases.
-    // 1.0 = linear, 2.0 = quadratic (softer start, sharper fade-out higher up).
+    // Power-law exponent of the base lock fade-out.
     float baseLockSpeedExponent = 2.0f;
 
-    // Maximum feedforward lock [%] at full engine torque (throttle to the floor).
-    // Proactive component — adds lock before real slip appears.
-    float throttleProactiveGain = 60.0f;
+    // Max feedforward (proactive throttle) lock [%] at full engine torque.
+    float throttleProactiveGain = 30.0f;
 
-    // Reactive slip gain [%/(m/s)]. For every 1 m/s front/rear wheel difference
-    // 14% lock is added (before grip scaling and the cap). Raised from 12 to restore
-    // reactive authority after steering-geometry slip compensation removes the false
-    // (turn-induced) component from the front/rear difference.
+    // Reactive slip gain [%/(m/s)] on the front/rear wheel-speed difference.
     float slipReactiveGain = 14.0f;
 
     // Steering system ratio [column/tire].
-    // Converts the steering wheel angle into the real front tire angle for the kinematic yaw model.
     float steeringRatio = 14.5f;
 
-    // Declares what angle the CAN layer provides in steeringAngleDeg.
-    // true  = steering wheel angle (steering column) — standard for most MQB implementations.
-    // false = front wheel angle (tire angle) — the controller multiplies by steeringRatio before processing.
+    // Whether steeringAngleDeg is a column angle (true) or a front tire angle (false).
     bool steeringInputIsColumnAngle = true;
 
-    // Time [s] for which 100% lock is held after launch control,
-    // even if the flag has already dropped. Keeps full AWD engagement on a standing start.
+    // Hold time [s] for full lock after launch control drops.
     float launchControlHoldTimeS = 1.5f;
 
-    // Maximum steering wheel angle (steering column angle) [rad] while launch control is active.
-    // Note: the value is a column angle, NOT a tire angle (unlike the parking parameters).
-    // Default 0.52f ≈ ±30° wheel → ±2.07° tire at steeringRatio = 14.5.
-    // Parking mode starts at 0.10 rad tire angle (5.7°) — no conflict with this value.
+    // Max steering column angle [rad] for launch control to remain active.
     float launchSteeringMaxColumnRad = 0.52f;
 
 
-    // --- SLIP SENSITIVITY TUNING ---
+    // --- SLIP SENSITIVITY ---
 
-    // Minimum front/rear wheel speed difference [m/s = 3 cm/s] to activate
-    // the reactive slip component. Below the threshold — zero contribution (deadband).
-    // Lowered from 0.05 to 0.03: with steering-geometry compensation the signal no longer
-    // carries a turn-induced false floor, so real slip can be caught earlier.
+    // Deadband [m/s] on the front/rear wheel-speed difference before reactive slip activates.
     float slipTriggerThresholdMps = 0.03f;
 
-    // Minimum multiplier of slipReactiveGain at low wheelDataConfidence or weak grip.
-    // Does not allow the reactive lock to drop below 40% of the nominal value.
+    // Lower bound [0–1] of the reactive slip gain multiplier.
     float slipGainMultiplierMin = 0.40f;
 
-    // Maximum multiplier of slipReactiveGain with an excellent signal and high grip.
-    // At 100% confidence — up to 150% of the nominal slip gain.
+    // Upper bound of the reactive slip gain multiplier.
     float slipGainMultiplierMax = 1.50f;
 
 
     // --- STEERING-GEOMETRY SLIP COMPENSATION ---
 
-    // In a turn the front axle travels a larger radius than the rear, so the front wheels
-    // spin faster by sec(tire angle) even with perfect grip. Without compensation this
-    // geometric difference reads as false slip. When enabled, the expected geometric front
-    // speed is subtracted before declaring slip. false = legacy raw avgFront - avgRear.
+    // Enable subtracting the turn-induced geometric front/rear speed difference before declaring slip.
     bool steeringSlipCompensationEnabled = true;
 
-    // Clamp on the tire steer angle [rad] used in the sec() compensation (~40 deg).
-    // Bounds the worst-case correction (sec is bounded to ~1.31) and guards cos() near zero.
+    // Clamp [rad] on the tire steer angle in the slip compensation. NOTE: also guards cos() near zero.
     float slipCompMaxTireAngleRad = 0.70f;
 
-    // Below this expected yaw rate [rad/s] the kinematic yaw confidence defaults to 1.0
-    // (full compensation): at near-zero expected yaw the geometric correction is negligible
-    // and the yaw ratio is ill-conditioned.
+    // Expected yaw rate [rad/s] below which kinematic yaw confidence defaults to 1.0.
     float slipCompMinExpectedYawRadS = 0.05f;
 
-    // Lower bound on the kinematic yaw confidence c. 1.0 disables the understeer fade
-    // (pure geometric compensation, "B1"); 0.0 allows full fade under understeer ("B2").
+    // Lower bound [0–1] of the kinematic yaw confidence.
     float slipCompYawConfidenceFloor = 0.0f;
 
 
     // --- ANTI-WINDUP BUDGETS AND LIMITS IN % ---
 
-    // Upper cap of the feedforward (proactive throttle) lock component [%].
-    // The throttle pedal alone cannot impose more than 60% lock.
+    // Cap [%] on the feedforward lock component.
     float maxFeedforwardLockCap = 60.0f;
 
-    // Upper cap of the lateral dynamic lock component [%].
-    // Corrections from yaw error and understeer/oversteer balance are limited to ±30%.
+    // Cap [%] on the lateral dynamic lock component.
     float maxLateralDynamicLockCap = 30.0f;
 
-    // Upper cap of the reactive slip lock component [%].
-    // Even at very strong slip the reactive response does not exceed 50%.
+    // Cap [%] on the reactive slip lock component (forward).
     float maxReactiveSlipLockCap = 50.0f;
 
-    // Upper cap of the reactive slip lock in REVERSE [%].
-    // Higher than the forward cap (50%) — in reverse on ice/gravel more aggressive AWD may be needed.
-    // Grip scaling limits naturally: on ice (grip ≈ 1.0, little g) → full cap reachable at large slip.
-    // On hard tarmac (grip 0.65) → the cap scales down to ~55%.
+    // Cap [%] on the reactive slip lock component in reverse.
     float maxReverseReactiveSlipLockCap = 85.0f;
 
 
     // --- LOCK RELEASE SHAPING ---
 
-    // Rate limit [%/s] for releasing lock when the driver lifts off (no brake) — a gentle
-    // anti-shunt coast-down. Engaging is instantaneous (the actuator pump sets the real rate), and
-    // under braking the release is also instantaneous (let the coupling open fast); this rate
-    // shapes only the off-throttle release.
+    // Rate limit [%/s] for off-throttle lock release. NOTE: engage and braking-release are instant.
     float releaseRateDownPctS = 300.0f;
 
 
     // --- DYNAMIC CORRECTION GAINS ---
 
-    // Gain of the chassis balance correction [%/(rad/s)].
-    // Scales the influence of the yaw error (real - expected yaw) on the lock.
+    // Chassis balance correction gain [%/(deg/s)].
     float chassisBalanceGain = 2.0f;
 
-    // Threshold of the yaw rate change rate [rad/s²] for slalom detection.
-    // Above this rate of change the controller reduces the correction,
-    // so it does not "fight" the steering wheel during fast direction changes.
+    // Steering-wheel rate [rad/s] above which the correction is reduced (slalom).
     float slalomTransitionThresholdRadS = 2.0f;
 
 
     // --- LATERAL DYNAMIC BALANCE ---
 
-    // Yaw error threshold [rad/s ≈ 3°/s] for understeer detection.
-    // On a positive error above the threshold — lock is added for better rotation.
+    // Yaw-error threshold [rad/s] for understeer detection.
     float balanceUndersteerThresholdRadS = 0.0523f;
 
-    // Yaw error threshold [rad/s ≈ −4°/s] for oversteer detection.
-    // On an error below the threshold — the lock is reduced for stabilization.
+    // Yaw-error threshold [rad/s] for oversteer detection.
     float balanceOversteerThresholdRadS = -0.0698f;
 
-    // Sideslip-rate threshold [rad/s] for early oversteer onset from lateral acceleration.
-    // a_y / V is the yaw the current grip supports; when the measured yaw runs ahead of it by
-    // more than this — and the steering is not being swept fast (below slalomTransitionThresholdRadS,
-    // a commanded transient) — the rear is breaking loose and oversteer is flagged before the
-    // steady-state kinematic deviation reaches its threshold.
+    // Sideslip-rate threshold [rad/s] for early oversteer onset.
     float oversteerOnsetThresholdRadS = 0.10f;
 
-    // Maximum lock added [%] at full understeer.
-    // Upper bound of the understeer correction component.
+    // Max lock added [%] at full understeer.
     float balanceUndersteerMaxLock = 30.0f;
 
-    // Maximum lock reduction [%] at full oversteer.
-    // Upper bound of the release during oversteer correction.
+    // Max lock reduction [%] at full oversteer.
     float balanceOversteerMaxRelease = 30.0f;
 
-    // Rear overrun slip threshold [m/s] — the rear wheels spin slower than the front.
-    // Early indication of oversteer; when exceeded it accelerates the lock release.
+    // Oversteer magnitude [rad/s] at which the proactive cornering locks fade to zero.
+    float oversteerFeedbackFadeRadS = 0.15f;
+
+    // Rear overrun slip threshold [m/s] (rear slower than front).
     float rearOverrunSlipThresholdMps = 0.15f;
 
-    // Ceiling of the oversteer-release confirm multiplier, reached at full confirmation (strong ESP
-    // intervention or rear overrun). The actual gain scales between 1.0 and this value.
+    // Ceiling of the oversteer-release confirm multiplier.
     float oversteerDualConfirmGain = 1.5f;
 
-    // ESP intervention torque [Nm] at which the proportional oversteer confirm reaches full strength.
+    // ESP intervention torque [Nm] at which the oversteer confirm reaches full strength.
     float escConfirmTorqueRefNm = 150.0f;
 
 
     // --- SIGNAL FILTERING ---
 
-    // Time constant [s] of the IIR low-pass filter for the vehicle speed and the steering angle.
-    // Larger value = stronger smoothing, but larger lag.
+    // IIR low-pass time constant [s] for vehicle speed and steering angle.
     float signalFilterTimeConstant = 0.02f;
 
-    // Time constant [s] for filtering the micro-oscillations of the wheel speed.
-    // Measures sensor noise; at high noise it reduces wheelDataConfidence.
+    // IIR low-pass time constant [s] for wheel-speed micro-oscillations.
     float wheelOscillationFilterTime = 0.023f;
 
-    // Margin [m/s] below the ESP reference speed under which a wheel is treated as locked
-    // and dropped from the axle averaging. Sensor-healthy wheels reading at or above this
-    // are always kept — a wheel above the reference is real wheelspin, never excluded.
+    // Margin [m/s] below the ESP reference under which a wheel is treated as locked and dropped from averaging.
     float lockedWheelMarginMps = 4.0f;
 
 
     // --- ADAPTIVE INERTIAL LAGS ---
 
-    // Maximum chassis inertial lag [s] at low speed.
-    // Compensates the physical delay between command and the Haldex mechanical response.
+    // Max chassis inertial lag [s] (low speed).
     float chassisLagMaxS = 0.180f;
 
-    // Minimum inertial lag [s] at high speed.
-    // At high speed the mechanics react faster; the lag is reduced automatically.
+    // Min chassis inertial lag [s] (high speed).
     float chassisLagMinS = 0.045f;
 
-    // Speed scale [s per m/s] for the chassis lag — it falls off LINEARLY with speed and is
-    // clamped to [min, max]: lag = clamp(maxS − scale × V, minS, maxS).
+    // Speed scale [s per m/s] of the chassis lag falloff.
     float chassisLagScale = 0.0144f;
 
 
     // --- LOW-SPEED PARKING MODE ---
 
-    // Speed bound [m/s = 20 km/h] below which the parking mode activates.
-    // When maneuvering at low speed the lock is reduced to protect the Haldex.
+    // Speed [m/s] below which parking mode activates.
     float steeringReductionLowSpeedThreshold = 5.556f;
 
-    // Front tire angle [rad ≈ 30°] at full parking lock reduction.
-    // At a larger angle lock = 0% — prevents overheating during slow full-lock turns.
+    // Front tire angle [rad] at full parking lock reduction.
     float steeringReductionMaxAngleRad = 0.523f;
 
-    // Minimum tire angle [rad ≈ 5.7°] for any parking reduction to be applied.
-    // Below the threshold — the lock is normal (small parking corrections do not count).
+    // Min tire angle [rad] for any parking reduction to apply.
     float parkingDeactivationAngleRad = 0.10f;
 
 
     // --- GRIP SCALING OF THE REACTIVE SLIP ---
 
-    // Minimum multiplier of the reactive lock at very low grip [0–1 = 15% minimum].
-    // Even on ice or snow the reactive component keeps at least 15% of the nominal.
+    // Floor [0–1] of the reactive lock multiplier at low grip.
     float reactiveMinGripFloor = 0.15f;
 
 
     // --- GRIP SCALING OF PREDICTIVE LOCKS ---
 
-    // Minimum multiplier of the feedforward/lateral locks at very low grip [0–1 = 8% minimum].
-    // Keeps minimal proactivity even at near-zero grip — does not fully disable AWD.
+    // Floor [0–1] of the feedforward/lateral lock multiplier at low grip.
     float predictiveLockGripFloor = 0.08f;
 
 
     // --- ROAD FRICTION ESTIMATE ---
 
-    // Lower bound of the estimated road grip ratio relative to dry [0–1]. Deep ice/snow floor.
+    // Lower bound [0–1] of the estimated road grip ratio.
     float roadMuFloor = 0.15f;
 
-    // Ambient temperature [°C] at or below which an ice risk is assumed: between limit events the
-    // grip estimate is capped at roadMuColdCeiling instead of relaxing back to full dry grip.
+    // Ambient temperature [°C] at or below which ice risk is assumed.
     float roadMuColdThresholdC = 3.0f;
 
-    // Grip-ratio ceiling [0–1] the estimate relaxes toward when cold and no fresh limit observation
-    // is available. A fresh ABS/ASR/ESC measurement may still read above it.
+    // Grip-ratio ceiling [0–1] the estimate relaxes toward when cold.
     float roadMuColdCeiling = 0.6f;
 
-    // Time constant [s] for relaxing the grip estimate toward the ceiling between limit events.
+    // Time constant [s] for relaxing the grip estimate toward the ceiling.
     float roadMuRelaxTimeS = 8.0f;
 
-    // Time constant [s] for adopting a fresh grip measurement while ABS/ASR/ESC is intervening.
+    // Time constant [s] for adopting a fresh grip measurement during ABS/ASR/ESC.
     float roadMuUpdateTimeS = 0.2f;
 
 
     // --- CORNER ENTRY BOOST ---
 
-    // Additional lock [%] on detected corner entry (corner entry predicted).
-    // Pre-engages the Haldex before slip appears for better rotation and traction.
+    // Additional lock [%] on detected corner entry.
     float cornerEntryLockBoost = 25.0f;
 
 
     // --- ABS DECOUPLE GUARD ---
 
-    // Continuous-OFF time [s] before an ABS event is considered ended. The ABS-active flag is
-    // event-level (it does not expose the internal valve pulses) but can flicker at event level on
-    // patchy/marginal grip; this holds the full-decouple across those short drop-outs so the coupling
-    // does not re-engage between them. Typical 0.2–0.5 s.
+    // Continuous-OFF time [s] before an ABS event is considered ended. NOTE: holds the decouple across event-level flicker.
     float absEventHoldoffS = 0.300f;
 
 
     // --- BRAKE ATTENUATION ---
 
-    // Brake pressure [bar] from which the AWD lock reduction begins.
-    // Below this value the brakes do not affect the Haldex (normal operation).
+    // Brake pressure [bar] at which lock attenuation begins.
     float brakeAttenuationStartBar = 15.0f;
 
-    // Brake pressure range [bar] for full lock attenuation.
-    // At pressure ≥ start + range the lock is 0% — prevents locking up while braking.
+    // Brake pressure range [bar] over which lock attenuates to 0%.
     float brakeAttenuationRangeBar = 45.0f;
 };
 

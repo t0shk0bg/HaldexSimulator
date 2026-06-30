@@ -324,7 +324,6 @@ TEST_F(StateEstimationTest, LowRoadMuReducesGripMargin) {
 TEST_F(StateEstimationTest, WheelTorqueZeroWhenReverseGearSet) {
     rawCanInput.reverseGear = true;
     rawCanInput.gear = 0;
-    rawCanInput.actualTorqueSumNm = 300.0f;
     estimateWheelTorque(rawCanInput, stateEstimationLayer);
     EXPECT_FLOAT_EQ(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
 }
@@ -332,7 +331,6 @@ TEST_F(StateEstimationTest, WheelTorqueZeroWhenReverseGearSet) {
 // gear > 7 (invalid value) → anticipatedWheelTorqueNm = 0.0 (defensive guard)
 TEST_F(StateEstimationTest, WheelTorqueZeroForOutOfBoundsGear) {
     rawCanInput.gear = 8;
-    rawCanInput.actualTorqueSumNm = 300.0f;
     estimateWheelTorque(rawCanInput, stateEstimationLayer);
     EXPECT_FLOAT_EQ(stateEstimationLayer.anticipatedWheelTorqueNm, 0.0f);
 }
@@ -390,8 +388,27 @@ TEST_F(StateEstimationTest, LateralAccelOversteerOnsetTriggersEarly) {
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
     EXPECT_FALSE(isOversteerActive(stateEstimationLayer.chassisSlipDeviationRadS)); // kinematic sees nothing
-    EXPECT_TRUE(stateEstimationLayer.oversteerActive);                              // onset catches it
-    EXPECT_GT(stateEstimationLayer.oversteerMagnitudeRadS, 0.0f);
+    EXPECT_TRUE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER));                              // onset catches it
+    EXPECT_GT(stateEstimationLayer.balanceMagnitudeRadS, 0.0f);
+}
+
+// Regression (#7): when the kinematic deviation reads understeer (real yaw lags the steering command)
+// but the lateral-accel onset simultaneously flags oversteer (rear running ahead of grip), the single
+// balance state must resolve to OVERSTEER — the rear-breakaway evidence wins and lock is released,
+// never the old understeer ADD. Both axes can only disagree, never coexist physically.
+TEST_F(StateEstimationTest, UndersteerDeviationWithOnsetResolvesToOversteer) {
+    processedSignalsLayer.steeringAngleRad = 1.1f; // large steering → high kinematic expected yaw
+    processedSignalsLayer.yawRateRadS = 0.30f;     // real yaw sits below the steering command (understeer kinematically)
+    rawCanInput.lateralAccelG = 0.20f;             // gripYaw ≈ 0.13 rad/s at 15 m/s → real yaw runs ahead of grip (onset)
+    rawCanInput.steeringWheelRateDegS = 0.0f;      // not a commanded transient
+
+    for (int i = 0; i < 100; i++) { // settle the lagged expected yaw toward the steady command
+        estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
+    }
+
+    EXPECT_GT(stateEstimationLayer.chassisSlipDeviationRadS, activeConfig().balanceUndersteerThresholdRadS); // kinematic understeer precondition
+    EXPECT_EQ(stateEstimationLayer.balanceState, ChassisBalanceState::OVERSTEER);                            // onset wins, no understeer ADD
+    EXPECT_GT(stateEstimationLayer.balanceMagnitudeRadS, 0.0f);
 }
 
 // A fast steering sweep (above the slalom threshold) is a commanded transient — onset is suppressed.
@@ -402,7 +419,7 @@ TEST_F(StateEstimationTest, OversteerOnsetSuppressedDuringFastSteering) {
     rawCanInput.steeringWheelRateDegS = 300.0f; // 5.2 rad/s > slalom 2.0 → suppressed
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
-    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
+    EXPECT_FALSE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER));
 }
 
 // Steady-state identity a_y = V·yaw → sideslip rate ≈ 0, no onset.
@@ -414,7 +431,7 @@ TEST_F(StateEstimationTest, SideslipRateNearZeroInSteadyState) {
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
     EXPECT_NEAR(stateEstimationLayer.sideslipRateRadS, 0.0f, 0.01f);
-    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
+    EXPECT_FALSE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER));
 }
 
 // On a rough road with ESC on, the bump-noisy lateral accel onset is suppressed (a false release
@@ -429,7 +446,7 @@ TEST_F(StateEstimationTest, OversteerOnsetSuppressedOnRoughRoadWithEscOn) {
     rawCanInput.escOff = false;
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
-    EXPECT_FALSE(stateEstimationLayer.oversteerActive); // onset gated by the rough-road flag
+    EXPECT_FALSE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER)); // onset gated by the rough-road flag
 }
 
 // With ESC off the release is disabled anyway, so the early onset is kept even on a rough road.
@@ -443,7 +460,7 @@ TEST_F(StateEstimationTest, OversteerOnsetKeptOnRoughRoadWithEscOff) {
     rawCanInput.escOff = true;
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
-    EXPECT_TRUE(stateEstimationLayer.oversteerActive); // onset preserved for the driver
+    EXPECT_TRUE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER)); // onset preserved for the driver
 }
 
 // An invalid rough-road quality bit must not suppress the onset (no disabling on invalid data).
@@ -457,7 +474,7 @@ TEST_F(StateEstimationTest, OversteerOnsetKeptWhenRoughRoadInvalid) {
     rawCanInput.escOff = false;
     estimateSteeringAndYaw(rawCanInput, processedSignalsLayer, filterState, stateEstimationLayer, 15.0f, 0.01f);
 
-    EXPECT_TRUE(stateEstimationLayer.oversteerActive);
+    EXPECT_TRUE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER));
 }
 
 // Set up a physically consistent steady-state corner (so expected == real for the corrected
@@ -486,7 +503,7 @@ static void settleSteadyCorner(float V, float latG, int cycles) {
 TEST_F(StateEstimationTest, NoFalseOversteerInHighSpeedSteadyCorner) {
     settleSteadyCorner(33.333f, 0.6f, 80); // 120 km/h, 0.6 g
     EXPECT_NEAR(stateEstimationLayer.chassisSlipDeviationRadS, 0.0f, 0.01f);
-    EXPECT_FALSE(stateEstimationLayer.oversteerActive);
+    EXPECT_FALSE((stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER));
 }
 
 // Regression: at mid speed a steady corner must NOT read as understeer. The old yawGain overshot

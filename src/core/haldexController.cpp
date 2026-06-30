@@ -16,22 +16,22 @@ HaldexCommandOutput finalHaldexOutput;
 // Internal helpers (file-local)
 // ----------------------------------------------------------------------------
 
-// Minimum speed below which the kinematic yaw model is unreliable
-// (noisy sensors, small angles); chassis lag tracking and validation are disabled.
+// Min speed [m/s] for the kinematic yaw model.
 static constexpr float kChassisDynamicsMinSpeedMps = 4.16f;
 
-// Maximum speed above which the steering-based kinematic deviation is no longer
-// trusted: r_kin scales with V, so even a small steering-zero error becomes a large false yaw
-// error. Above this the oversteer/understeer classification falls back to the lateral-accel onset
-// and wheel-slip paths (which do not depend on the steering angle).
+// Min speed [m/s] for the steering-based kinematic deviation.
+static constexpr float kKinematicDeviationMinSpeedMps = 5.5f;
+
+// Max speed [m/s] for the steering-based kinematic deviation.
 static constexpr float kKinematicModelMaxSpeedMps = 50.0f;
 
-static constexpr float kNominalCycleTimeS = 0.010f;                // 100 Hz control loop, in step with the CAN frames
-static constexpr float kMinCycleTimeS = 0.001f;                    // guard dt <= 0
+// Control-cycle dt bounds [s].
+static constexpr float kNominalCycleTimeS = 0.010f;
+static constexpr float kMinCycleTimeS = 0.001f;                    // guard against dt <= 0
 static constexpr float kMaxCycleTimeS = 5.0f * kNominalCycleTimeS; // cap dropped-frame spike
 
 static float calculateChassisSlipDeviation(float laggedExpectedYawRadS, float realYawRadS, float vehicleSpeedMps, float steeringAngleRad) {
-    if (std::abs(steeringAngleRad) <= 0.02f || vehicleSpeedMps <= 5.5f || vehicleSpeedMps > kKinematicModelMaxSpeedMps) {
+    if (std::abs(steeringAngleRad) <= 0.02f || vehicleSpeedMps <= kKinematicDeviationMinSpeedMps || vehicleSpeedMps > kKinematicModelMaxSpeedMps) {
         return 0.0f;
     }
 
@@ -179,12 +179,21 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
     bool roughActive = input.roughRoadValid && input.roughRoadDetected && !input.escOff;
     bool oversteerOnset = (onsetExcessRadS > activeConfig().oversteerOnsetThresholdRadS) && (std::abs(state.steeringRateRadS) < activeConfig().slalomTransitionThresholdRadS) && !roughActive;
     bool kinematicOversteer = isOversteerActive(state.chassisSlipDeviationRadS);
-    float kinematicMagRadS = kinematicOversteer ? (std::abs(state.chassisSlipDeviationRadS) - std::abs(activeConfig().balanceOversteerThresholdRadS)) : 0.0f;
+    bool kinematicUndersteer = state.chassisSlipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS;
 
-    state.oversteerActive = kinematicOversteer || oversteerOnset;
-    state.oversteerMagnitudeRadS = std::max(kinematicMagRadS, oversteerOnset ? onsetExcessRadS : 0.0f);
+    if (kinematicOversteer || oversteerOnset) {
+        float kinematicMagRadS = kinematicOversteer ? (std::abs(state.chassisSlipDeviationRadS) - std::abs(activeConfig().balanceOversteerThresholdRadS)) : 0.0f;
+        state.balanceState = ChassisBalanceState::OVERSTEER;
+        state.balanceMagnitudeRadS = std::max(kinematicMagRadS, oversteerOnset ? onsetExcessRadS : 0.0f);
+    } else if (kinematicUndersteer) {
+        state.balanceState = ChassisBalanceState::UNDERSTEER;
+        state.balanceMagnitudeRadS = state.chassisSlipDeviationRadS - activeConfig().balanceUndersteerThresholdRadS;
+    } else {
+        state.balanceState = ChassisBalanceState::NEUTRAL;
+        state.balanceMagnitudeRadS = 0.0f;
+    }
 
-    bool chassisOk = validateChassisResponse(state.steeringRateRadS, processed.yawRateRadS, fState, V, state.oversteerActive, input.escOff);
+    bool chassisOk = validateChassisResponse(state.steeringRateRadS, processed.yawRateRadS, fState, V, state.balanceState == ChassisBalanceState::OVERSTEER, input.escOff);
 
     if (V < kChassisDynamicsMinSpeedMps) {
         state.kinematicYawConfidence = 1.0f;
@@ -297,9 +306,19 @@ void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float
     }
 }
 
+static float lateralStabilityAuthority(const StateEstimationLayer& state, bool reverseGear) {
+    if (reverseGear) {
+        return 1.0f;
+    }
+
+    float oversteerMagnitudeRadS = (state.balanceState == ChassisBalanceState::OVERSTEER) ? state.balanceMagnitudeRadS : 0.0f;
+
+    return clamp(1.0f - oversteerMagnitudeRadS / std::max(activeConfig().oversteerFeedbackFadeRadS, 0.001f), 0.0f, 1.0f);
+}
+
 void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio) {
     float latGAbs = std::abs(input.lateralAccelG);
-    state.lateralFeedbackLock = clamp((latGAbs / 0.8f) * 30.0f, 0.0f, 30.0f);
+    state.lateralFeedbackLock = clamp((latGAbs / 0.8f) * 30.0f, 0.0f, 30.0f) * lateralStabilityAuthority(state, input.reverseGear);
     state.stabilityMarginPct = clamp(1.0f - (latGAbs / activePhysics().tireMaxLateralG), 0.0f, 1.0f);
 
     if (input.escOff) {
@@ -334,20 +353,19 @@ float calculateFeedforwardTorqueLock(float wheelTorqueNm) {
     return clamp(normalized * activeConfig().throttleProactiveGain, 0.0f, activeConfig().throttleProactiveGain);
 }
 
-float calculateLateralChassisBalanceAdjustment(float slipDeviationRadS, bool escOff, float rearOverrunSlipMps, bool oversteerActive, float oversteerMagnitudeRadS, float escConfirm) {
-    if (slipDeviationRadS > activeConfig().balanceUndersteerThresholdRadS) {
-        float rawUndersteerDelta = slipDeviationRadS - activeConfig().balanceUndersteerThresholdRadS;
-        float deviationDegS = rawUndersteerDelta * radToDeg;
+float calculateLateralChassisBalanceAdjustment(ChassisBalanceState balanceState, float balanceMagnitudeRadS, bool escOff, float rearOverrunSlipMps, float escConfirm) {
+    if (balanceState == ChassisBalanceState::UNDERSTEER) {
+        float deviationDegS = balanceMagnitudeRadS * radToDeg;
 
         return clamp(deviationDegS * activeConfig().chassisBalanceGain, 0.0f, activeConfig().balanceUndersteerMaxLock);
     }
 
-    if (oversteerActive) {
+    if (balanceState == ChassisBalanceState::OVERSTEER) {
         if (escOff) {
             return 0.0f;
         }
 
-        float deviationDegS = oversteerMagnitudeRadS * radToDeg;
+        float deviationDegS = balanceMagnitudeRadS * radToDeg;
         float wheelConfirm = (rearOverrunSlipMps > activeConfig().rearOverrunSlipThresholdMps) ? 1.0f : 0.0f;
         float confirmStrength = std::max(escConfirm, wheelConfirm);
         float gain = 1.0f + confirmStrength * (activeConfig().oversteerDualConfirmGain - 1.0f);
@@ -383,12 +401,12 @@ float calculatePredictiveLocks(float V) {
     bool oversteerCorrecting = (rawCanInput.espInterventionTorqueNm * processedSignalsLayer.yawRateRadS) < 0.0f;
     float escConfirm = (rawCanInput.escInterventionActive && oversteerCorrecting) ? clamp(std::abs(rawCanInput.espInterventionTorqueNm) / std::max(activeConfig().escConfirmTorqueRefNm, 1.0f), 0.0f, 1.0f) : 0.0f;
 
-    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.chassisSlipDeviationRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, stateEstimationLayer.oversteerActive, stateEstimationLayer.oversteerMagnitudeRadS, escConfirm);
+    stateEstimationLayer.chassisBalanceAdjustment = calculateLateralChassisBalanceAdjustment(stateEstimationLayer.balanceState, stateEstimationLayer.balanceMagnitudeRadS, rawCanInput.escOff, stateEstimationLayer.rearOverrunSlipMps, escConfirm);
     float lateralDynamicLock = stateEstimationLayer.lateralFeedbackLock + stateEstimationLayer.chassisBalanceAdjustment;
-    bool oversteerEscOff = stateEstimationLayer.oversteerActive && rawCanInput.escOff;
+    bool oversteerEscOff = (stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER) && rawCanInput.escOff;
 
     if (stateEstimationLayer.cornerEntryPredicted && !oversteerEscOff) {
-        lateralDynamicLock += activeConfig().cornerEntryLockBoost * stateEstimationLayer.stabilityMarginPct;
+        lateralDynamicLock += activeConfig().cornerEntryLockBoost * stateEstimationLayer.stabilityMarginPct * lateralStabilityAuthority(stateEstimationLayer, rawCanInput.reverseGear);
     }
 
     float latCap = std::abs(activeConfig().maxLateralDynamicLockCap);
@@ -416,8 +434,9 @@ void updateAbsDecoupleGuard(float safeDt) {
 void applyReleaseShaper(float rawTargetLock, float safeDt) {
     float change = rawTargetLock - finalHaldexOutput.targetLockPct;
     bool braking = rawCanInput.brakePressure >= activeConfig().brakeAttenuationStartBar;
+    bool instantRelease = braking || (stateEstimationLayer.balanceState == ChassisBalanceState::OVERSTEER);
 
-    if (change < 0.0f && !braking) {
+    if (change < 0.0f && !instantRelease) {
         change = std::max(change, -activeConfig().releaseRateDownPctS * safeDt);
     }
 
@@ -479,8 +498,8 @@ void haldexControllerExecutionTask(float dtSeconds) {
         stateEstimationLayer.chassisBalanceAdjustment = 0.0f;
         stateEstimationLayer.cornerEntryPredicted = false;
         stateEstimationLayer.sideslipRateRadS = 0.0f;
-        stateEstimationLayer.oversteerActive = false;
-        stateEstimationLayer.oversteerMagnitudeRadS = 0.0f;
+        stateEstimationLayer.balanceState = ChassisBalanceState::NEUTRAL;
+        stateEstimationLayer.balanceMagnitudeRadS = 0.0f;
 
         float latCap = std::abs(activeConfig().maxLateralDynamicLockCap);
         lockAccumulator = clamp(stateEstimationLayer.lateralFeedbackLock, 0.0f, latCap);

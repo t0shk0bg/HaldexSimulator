@@ -14,8 +14,9 @@ add_library(haldex_core STATIC
 )
 target_include_directories(haldex_core PUBLIC src)
 target_compile_options(haldex_core PRIVATE
-    $<$<CXX_COMPILER_ID:MSVC>:/W3 /O2>
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -O2>
+    $<$<CXX_COMPILER_ID:MSVC>:/W3>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall>
+    $<$<NOT:$<CONFIG:Debug>>:$<IF:$<CXX_COMPILER_ID:MSVC>,/O2,-O2>>
 )
 
 # Simulation layer — actuator (pump) plant model + sim rig. Depends on the controller; the
@@ -26,8 +27,9 @@ add_library(haldex_sim STATIC
 )
 target_link_libraries(haldex_sim PUBLIC haldex_core)
 target_compile_options(haldex_sim PRIVATE
-    $<$<CXX_COMPILER_ID:MSVC>:/W3 /O2>
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -O2>
+    $<$<CXX_COMPILER_ID:MSVC>:/W3>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall>
+    $<$<NOT:$<CONFIG:Debug>>:$<IF:$<CXX_COMPILER_ID:MSVC>,/O2,-O2>>
 )
 
 # Main executable

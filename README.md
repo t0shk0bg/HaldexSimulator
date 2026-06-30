@@ -16,25 +16,6 @@ The goal is to run the production controller code on a PC, feed it real CAN bus 
 
 ## How it works
 
-```
-[Real vehicle]
-     |
-     | CAN logger (OBD / custom hardware)
-     v
- [.csv / .log file]
-     |
-     v
-[HaldexController PC simulator]
-     |
-     | compare output vs. real behavior
-     | adjust HaldexControlConfig parameters
-     v
-[Tuned calibration]
-     |
-     v
-[Static library  →  Vehicle ECU]
-```
-
 1. **Record** — drive the vehicle and log CAN bus data (wheel speeds, yaw rate, throttle, steering, etc.)
 2. **Simulate** — replay the log through the simulator and inspect the lock % output per frame
 3. **Tune** — adjust `HaldexControlConfig` parameters for NORMAL and SPORT modes
@@ -60,16 +41,13 @@ The output of each cycle is `targetLockPct` — a value from 0 to 100% sent to t
 
 ```
 src/
-  core/         — main controller logic (signal processing, state estimation, lock calculation, safety)
-  types/        — CAN input, config, physics, and state structs
-  logging/      — diagnostics and telemetry output
-  main.cpp      — PC entry point (replay loop)
-tests/
-  unit/         — isolated tests for each calculation stage
-  simulation/   — full-loop tests with synthetic sensor scenarios
-scripts/        — build.bat (Windows) / build.sh (Mac)
-CMakeLists.txt
-BUILDING.md     — full build instructions
+  core/      — controller logic
+  types/     — data structures (CAN input, config, physics, state)
+  logging/   — diagnostics and telemetry
+  sim/       — actuator model and simulation rig
+  main.cpp   — PC entry point
+tests/       — unit and simulation tests
+scripts/     — build scripts
 ```
 
 ---
@@ -90,73 +68,22 @@ scripts/build.sh
 
 ---
 
-## Input data format
+## Input data
 
-The simulator reads a frame-by-frame CAN snapshot. Each frame maps to `CanInputLayer`:
-
-| Field                    | Unit       | Description                          |
-|--------------------------|------------|--------------------------------------|
-| `vehicleSpeedKmh`        | km/h       | Vehicle reference speed              |
-| `wheelSpeedFl/Fr/Rl/Rr`  | km/h       | Individual wheel speeds              |
-| `throttlePct`            | 0–100 %    | Accelerator pedal position           |
-| `steeringAngleDeg`       | degrees    | Steering column angle                |
-| `gear` / `reverseGear`   | —          | Current gear and reverse flag        |
-| `actualTorqueSumNm`      | Nm         | Engine torque delivered              |
-| `yawRateDegS`            | °/s        | Yaw rate from IMU                    |
-| `lateralAccelG`          | g          | Lateral acceleration from IMU        |
-| `longitudinalAccelG`     | g          | Longitudinal acceleration from IMU  |
-| `brakePressure`          | bar        | Brake circuit pressure               |
-| `absActive`              | bool       | ABS intervention flag                |
-| `escOff`                 | bool       | ESC-off mode active                  |
-| `selectedDriveMode`      | 0/1        | NORMAL = 0, SPORT = 1                |
+Each recorded CAN frame maps to one `CanInputLayer` struct (`src/types/canTypes.hpp`) — wheel speeds, vehicle reference speed, yaw rate, accelerations, throttle, steering, brake pressure, gear, drive mode and the relevant ESP/ABS/ASR flags. The header documents every field and its unit, and is the source of truth.
 
 ---
 
 ## Configuration
 
-All tunable parameters live in `HaldexControlConfig` (`src/types/configTypes.hpp`). A separate config exists for each drive mode:
+Tunable controller behaviour lives in `HaldexControlConfig` (`src/types/configTypes.hpp`), with a separate instance per drive mode (NORMAL / SPORT). Vehicle-specific constants — engine torque, the per-gear drive table, wheelbase, tire grip limits — live in `VehiclePhysicsConfig` (`src/types/physicsTypes.hpp`) and are set once per platform.
+
+Both headers document every parameter inline and hold their default values; treat them as the source of truth rather than duplicating numbers here.
 
 ```cpp
-HaldexCalibration calib;
-calib.configs[NORMAL] = { ... };
-calib.configs[SPORT]  = { ... };
-setupHaldexControl({ calib.configs[NORMAL], calib.configs[SPORT] });
+setupHaldexControl({normalCfg, sportCfg});  // one config per drive mode
+setupVehiclePhysics(physConfig);
 ```
-
-**`HaldexControlConfig`** — controller behaviour, one instance per drive mode:
-
-| Group                  | Examples                                                      |
-|------------------------|---------------------------------------------------------------|
-| Base lock              | `baseLockLowSpeed`, `baseLockHighSpeedCutMps`                 |
-| Proactive / throttle   | `throttleProactiveGain`, `maxFeedforwardLockCap`              |
-| Reactive slip          | `slipReactiveGain`, `slipTriggerThresholdMps`                 |
-| Slip compensation      | `steeringSlipCompensationEnabled`, `slipCompYawConfidenceFloor` |
-| Lateral dynamics       | `chassisBalanceGain`, `balanceUndersteerThresholdRadS`        |
-| Lock release           | `releaseRateDownPctS`                                         |
-| ABS behaviour          | `absEventHoldoffS`                                            |
-| Parking / low speed    | `steeringReductionMaxAngleRad`, `parkingDeactivationAngleRad` |
-| Signal filtering       | `signalFilterTimeConstant`, `wheelOscillationFilterTime`      |
-
-**`VehiclePhysicsConfig`** — vehicle-specific constants, set once per platform:
-
-```cpp
-VehiclePhysicsConfig phys;
-phys.massKg           = 1550.0f;
-phys.engineMaxTorque  = 400.0f;
-phys.wheelbase        = 2.63f;
-// ... other fields
-setupVehiclePhysics(phys);
-```
-
-| Field               | Description                                          |
-|---------------------|------------------------------------------------------|
-| `massKg`            | Vehicle mass — affects load transfer calculations    |
-| `engineMaxTorque`   | Peak engine torque, used to normalize feedforward    |
-| `gears[8]`          | Per-gear `{ratio, final drive}`, used for wheel torque |
-| `wheelbase`         | Axle distance — used in the kinematic yaw model      |
-| `tireMaxLateralG`   | Friction ellipse lateral limit                       |
-| `tireMaxLongG`      | Friction ellipse longitudinal limit                  |
-| `drivetrainEfficiency` | Gearbox + driveshaft losses                       |
 
 ---
 

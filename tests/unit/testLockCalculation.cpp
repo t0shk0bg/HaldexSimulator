@@ -18,9 +18,9 @@ TEST_F(LockCalculationTest, BaseLockZeroAboveCutoff) {
     EXPECT_FLOAT_EQ(calculateBaseSpeedLock(40.0f), 0.0f);
 }
 
-// V = 0 → t = 0 → lock = baseLockLowSpeed * (1 - 0^exp) = 35%
+// V = 0 → t = 0 → lock = baseLockLowSpeed * (1 - 0^exp) = 20%
 TEST_F(LockCalculationTest, BaseLockMaxAtZeroSpeed) {
-    EXPECT_NEAR(calculateBaseSpeedLock(0.0f), 35.0f, 0.01f);
+    EXPECT_NEAR(calculateBaseSpeedLock(0.0f), 20.0f, 0.01f);
 }
 
 // wheel_torque = 0 → normalized = 0 → torque lock = 0%
@@ -28,11 +28,48 @@ TEST_F(LockCalculationTest, TorqueLockZeroAtNoTorque) {
     EXPECT_FLOAT_EQ(calculateFeedforwardTorqueLock(0.0f), 0.0f);
 }
 
-// wheel_torque = maxWheelTorque → normalized = 1.0 → lock = throttleProactiveGain (60%)
+// wheel_torque = maxWheelTorque → normalized = 1.0 → lock = throttleProactiveGain (30%)
 TEST_F(LockCalculationTest, TorqueLockMaxAtFullTorque) {
     // physConfig.maxWheelTorque is computed by setupVehiclePhysics (largest per-gear overall ratio,
-    // gear 1 → ~5263 Nm) → normalized 1.0 → 60%
-    EXPECT_NEAR(calculateFeedforwardTorqueLock(physConfig.maxWheelTorque), 60.0f, 0.01f);
+    // gear 1 → ~5263 Nm) → normalized 1.0 → 30%
+    EXPECT_NEAR(calculateFeedforwardTorqueLock(physConfig.maxWheelTorque), 30.0f, 0.01f);
+}
+
+// No oversteer → cornering load passes through at full (latG 0.8 → 30%).
+TEST_F(LockCalculationTest, FeedbackFullWithoutOversteer) {
+    rawCanInput.lateralAccelG = 0.8f;
+    stateEstimationLayer.balanceState = ChassisBalanceState::NEUTRAL;
+    stateEstimationLayer.balanceMagnitudeRadS = 0.0f;
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 20.0f, 1.0f);
+    EXPECT_NEAR(stateEstimationLayer.lateralFeedbackLock, 30.0f, 0.01f);
+}
+
+// Oversteer at the fade reference fully withdraws the proactive feedback.
+TEST_F(LockCalculationTest, FeedbackWithdrawnAtFullOversteer) {
+    rawCanInput.lateralAccelG = 0.8f;
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = activeConfig().oversteerFeedbackFadeRadS;
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 20.0f, 1.0f);
+    EXPECT_NEAR(stateEstimationLayer.lateralFeedbackLock, 0.0f, 0.01f);
+}
+
+// Half the fade magnitude → about half the feedback.
+TEST_F(LockCalculationTest, FeedbackHalvedAtHalfOversteer) {
+    rawCanInput.lateralAccelG = 0.8f;
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = activeConfig().oversteerFeedbackFadeRadS * 0.5f;
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 20.0f, 1.0f);
+    EXPECT_NEAR(stateEstimationLayer.lateralFeedbackLock, 15.0f, 0.01f);
+}
+
+// Reverse: oversteer is meaningless (and its magnitude is stale) → feedback not withdrawn.
+TEST_F(LockCalculationTest, FeedbackIgnoresOversteerInReverse) {
+    rawCanInput.lateralAccelG = 0.8f;
+    rawCanInput.reverseGear = true;
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = activeConfig().oversteerFeedbackFadeRadS;
+    estimateLateralDynamics(rawCanInput, processedSignalsLayer, stateEstimationLayer, 20.0f, 1.0f);
+    EXPECT_NEAR(stateEstimationLayer.lateralFeedbackLock, 30.0f, 0.01f);
 }
 
 // V >= steeringReductionLowSpeedThreshold (5.556 m/s) → factor = 1.0 (no degradation)
@@ -73,9 +110,8 @@ TEST_F(LockCalculationTest, AsrInterventionBypassesParkingDegradation) {
 
 // chassisSlipDeviation > understeerThreshold (0.0523 rad/s) → positive correction (adds lock)
 TEST_F(LockCalculationTest, ChassisBalanceUndersteerAddsLock) {
-    // deviation = 0.2 rad/s, threshold = 0.0523
-    // raw_delta = 0.1477 rad/s → 8.46 deg/s → gain=2.0 → +16.93%, capped to 30%
-    float adjustment = calculateLateralChassisBalanceAdjustment(0.2f, false, 0.0f, false, 0.0f, 0.0f);
+    // magnitude = dev − threshold = 0.1477 rad/s → 8.46 deg/s → gain=2.0 → +16.93%, capped to 30%
+    float adjustment = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::UNDERSTEER, 0.1477f, false, 0.0f, 0.0f);
     EXPECT_GT(adjustment, 0.0f);
     EXPECT_LE(adjustment, activeConfig().balanceUndersteerMaxLock);
 }
@@ -97,8 +133,7 @@ TEST_F(LockCalculationTest, IsOversteerActiveFalseAtOrAboveThreshold) {
 // Without fix: lateralDynamicLock = 0 + 0 + 25*0.5 = 12.5%
 // With fix:    lateralDynamicLock = 0 + 0 + 0       = 0%
 TEST_F(LockCalculationTest, CornerEntryBoostSuppressedDuringOversteerEscOff) {
-    stateEstimationLayer.chassisSlipDeviationRadS = -0.12f;
-    stateEstimationLayer.oversteerActive = true; // centralized oversteer flag drives the suppression
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER; // centralized balance state drives the suppression
     stateEstimationLayer.cornerEntryPredicted = true;
     stateEstimationLayer.stabilityMarginPct = 0.5f;
     stateEstimationLayer.lateralFeedbackLock = 0.0f;
@@ -122,9 +157,28 @@ TEST_F(LockCalculationTest, CornerEntryBoostActiveWithoutOversteer) {
     EXPECT_NEAR(result, 12.5f, 0.01f);
 }
 
+// Corner-entry boost fades with oversteer via the same rear-stability authority: at the fade
+// reference the boost contributes nothing, so the result equals the no-boost case.
+TEST_F(LockCalculationTest, CornerEntryBoostFadesWithOversteer) {
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = activeConfig().oversteerFeedbackFadeRadS;
+    stateEstimationLayer.stabilityMarginPct = 0.5f;
+    stateEstimationLayer.lateralFeedbackLock = 0.0f;
+    stateEstimationLayer.anticipatedWheelTorqueNm = 0.0f;
+    rawCanInput.escOff = false;
+
+    stateEstimationLayer.cornerEntryPredicted = true;
+    float withBoost = calculatePredictiveLocks(30.0f);
+    stateEstimationLayer.cornerEntryPredicted = false;
+    float withoutBoost = calculatePredictiveLocks(30.0f);
+
+    EXPECT_NEAR(withBoost, withoutBoost, 0.01f);
+}
+
 // oversteer + escOff=false → boost must be active (ESC on — normal mode)
 TEST_F(LockCalculationTest, CornerEntryBoostActiveWhenOversteerEscOn) {
-    stateEstimationLayer.chassisSlipDeviationRadS = -0.12f;
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = 0.0f; // at-threshold oversteer: full authority, no release yet
     stateEstimationLayer.cornerEntryPredicted = true;
     stateEstimationLayer.stabilityMarginPct = 0.5f;
     stateEstimationLayer.lateralFeedbackLock = 0.0f;
@@ -132,17 +186,14 @@ TEST_F(LockCalculationTest, CornerEntryBoostActiveWhenOversteerEscOn) {
     rawCanInput.escOff = false;
 
     float result = calculatePredictiveLocks(30.0f);
-    // chassisBalanceAdjustment is negative on oversteer+escOn — the boost partially compensates
-    // the point: the result is > 0 (boost is added) and ≠ 0
+    // escOff=false → the boost is not suppressed; at zero magnitude authority is full → boost added
     EXPECT_GT(result, 0.0f);
 }
 
 // chassisSlipDeviation < oversteerThreshold (-0.0698 rad/s) → negative correction (reduces lock)
 TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
-    // deviation = -0.2 rad/s, threshold = -0.0698
-    // raw_delta = 0.1302 rad/s → 7.46 deg/s → gain=2.0 → -14.92%, escOff=false
-    // oversteerActive + magnitude (|dev| − |thresh| = 0.1302) now passed in explicitly
-    float adjustment = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
+    // magnitude = |dev| − |threshold| = 0.1302 rad/s → 7.46 deg/s → gain=2.0 → -14.92%, escOff=false
+    float adjustment = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 0.0f);
     EXPECT_LT(adjustment, 0.0f);
     EXPECT_GE(adjustment, -activeConfig().balanceOversteerMaxRelease);
 }
@@ -150,16 +201,16 @@ TEST_F(LockCalculationTest, ChassisBalanceOversteerReleasesLock) {
 // ESC intervention confirms oversteer authoritatively → dual-confirm gain applies even when the
 // wheel-speed confirm (rearOverrunSlip) is absent, giving a deeper release.
 TEST_F(LockCalculationTest, EscInterventionConfirmsOversteerRelease) {
-    float withoutEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
-    float withEsc = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 1.0f);
+    float withoutEsc = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 0.0f);
+    float withEsc = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 1.0f);
     EXPECT_LT(withEsc, withoutEsc); // more negative = deeper release when ESC confirms
 }
 
 // The confirm strength scales the release between no-confirm and full-confirm.
 TEST_F(LockCalculationTest, OversteerConfirmScalesProportionally) {
-    float none = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.0f);
-    float half = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 0.5f);
-    float full = calculateLateralChassisBalanceAdjustment(-0.2f, false, 0.0f, true, 0.1302f, 1.0f);
+    float none = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 0.0f);
+    float half = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 0.5f);
+    float full = calculateLateralChassisBalanceAdjustment(ChassisBalanceState::OVERSTEER, 0.1302f, false, 0.0f, 1.0f);
     EXPECT_LT(half, none); // partial confirm → deeper than none
     EXPECT_LT(full, half); // full confirm → deeper than partial
 }
@@ -167,9 +218,8 @@ TEST_F(LockCalculationTest, OversteerConfirmScalesProportionally) {
 // ESP confirm is directional: an intervention opposing the yaw (oversteer correction) deepens the
 // release; one in the same direction as the yaw (understeer correction) does not confirm.
 TEST_F(LockCalculationTest, EspConfirmIsDirectional) {
-    stateEstimationLayer.oversteerActive = true;
-    stateEstimationLayer.oversteerMagnitudeRadS = 0.1302f;
-    stateEstimationLayer.chassisSlipDeviationRadS = -0.12f; // oversteer, not the understeer branch
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
+    stateEstimationLayer.balanceMagnitudeRadS = 0.1302f;
     stateEstimationLayer.rearOverrunSlipMps = 0.0f;
     rawCanInput.escInterventionActive = true;
     processedSignalsLayer.yawRateRadS = 0.5f;

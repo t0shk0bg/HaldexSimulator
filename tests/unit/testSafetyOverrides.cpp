@@ -11,6 +11,7 @@ class SafetyOverridesTest : public ::testing::Test {
         filterState = FilterState{};
         finalHaldexOutput = HaldexCommandOutput{};
         processedSignalsLayer = SignalProcessingLayer{};
+        stateEstimationLayer = StateEstimationLayer{};
         rawCanInput = CanInputLayer{};
     }
 
@@ -36,6 +37,15 @@ TEST_F(SafetyOverridesTest, ReleaseRateLimitedWhenOffThrottle) {
 TEST_F(SafetyOverridesTest, ReleaseInstantUnderBraking) {
     finalHaldexOutput.targetLockPct = 100.0f;
     rawCanInput.brakePressure = 30.0f;
+    applyReleaseShaper(0.0f, dt);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
+}
+
+// Oversteer makes the release instant (like braking) — the decouple is not rate limited.
+TEST_F(SafetyOverridesTest, ReleaseInstantDuringOversteer) {
+    finalHaldexOutput.targetLockPct = 100.0f;
+    rawCanInput.brakePressure = 0.0f;
+    stateEstimationLayer.balanceState = ChassisBalanceState::OVERSTEER;
     applyReleaseShaper(0.0f, dt);
     EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 }
@@ -149,7 +159,6 @@ TEST_F(SafetyOverridesTest, ZeroLockInReverseNoSlipNoLateral) {
     rawCanInput.gear = 0;
     rawCanInput.throttlePct = 80.0f;
     rawCanInput.vehicleSpeedKmh = 5.0f;
-    rawCanInput.actualTorqueSumNm = 200.0f;
     rawCanInput.lateralAccelG = 0.0f;
     // All wheels at equal speed = the vehicle speed → no slip
     rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr = 5.0f;
@@ -166,7 +175,6 @@ TEST_F(SafetyOverridesTest, ReactiveSlipActiveInReverse) {
     rawCanInput.gear = 0;
     rawCanInput.throttlePct = 60.0f;
     rawCanInput.vehicleSpeedKmh = 8.0f;
-    rawCanInput.actualTorqueSumNm = 200.0f;
     rawCanInput.lateralAccelG = 0.0f;
     // Front spins faster than rear → frontRearSlip > 0.05 m/s (threshold)
     rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr = 12.0f; // km/h

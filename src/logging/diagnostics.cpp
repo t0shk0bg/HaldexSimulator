@@ -33,6 +33,7 @@ void printActiveControlConfig() {
     printf("  %-45s : %.4f rad/s\n", "Balance Oversteer Threshold", cfg.balanceOversteerThresholdRadS);
     printf("  %-45s : %.2f %s\n", "Balance Understeer Max Lock Limit", cfg.balanceUndersteerMaxLock, "%");
     printf("  %-45s : %.2f %s\n", "Balance Oversteer Max Release Limit", cfg.balanceOversteerMaxRelease, "%");
+    printf("  %-45s : %.4f rad/s\n", "Oversteer Feedback Fade Magnitude", cfg.oversteerFeedbackFadeRadS);
     printf("----------------------------------------------------------------------\n");
     printf("  %-45s : %.3f s\n", "Signal Filter Time Constant (V, Steer)", cfg.signalFilterTimeConstant);
     printf("  %-45s : %.3f s\n", "Wheel Oscillation Filter Time Constant", cfg.wheelOscillationFilterTime);
@@ -57,7 +58,6 @@ void printVehiclePhysicsConfig() {
     printf("======================================================================\n");
     printf("   VEHICLE MECHANICAL & PHYSICS CONFIGURATION\n");
     printf("======================================================================\n");
-    printf("  %-45s : %.1f kg\n", "Vehicle Curb Mass", physConfig.massKg);
     printf("  %-45s : %.1f Nm\n", "Engine Maximum Torque Output", physConfig.engineMaxTorque);
     printf("  %-45s : %.1f %s\n", "Drivetrain Total Efficiency", physConfig.drivetrainEfficiency * 100.0f, "%");
     printf("  %-45s : %.2f m\n", "Wheelbase Length", physConfig.wheelbase);
