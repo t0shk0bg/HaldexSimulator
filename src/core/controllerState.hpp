@@ -98,6 +98,9 @@ struct StateEstimationLayer {
     // Kinematic yaw confidence [0–1].
     float kinematicYawConfidence = 1.0f;
 
+    // Clamped control-cycle time [s] actually used this cycle.
+    float cycleDtS = 0.0f;
+
     // Lock components [%].
     float baseSpeedLock = 0.0f;
     float proactiveTorqueLock = 0.0f;

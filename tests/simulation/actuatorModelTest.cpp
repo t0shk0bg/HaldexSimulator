@@ -7,13 +7,13 @@
 class ActuatorModelTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         processedSignalsLayer = SignalProcessingLayer{};
         stateEstimationLayer = StateEstimationLayer{};
         filterState = FilterState{};
         finalHaldexOutput = HaldexCommandOutput{};
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
         haldexActuatorModel = HaldexActuatorModel{};
         haldexActuatorState = HaldexActuatorState{};
     }

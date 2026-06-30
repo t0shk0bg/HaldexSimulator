@@ -9,6 +9,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 # Static library — core + logging, shared by the app and the tests
 add_library(haldex_core STATIC
     src/core/haldexController.cpp
+    src/core/calibration.cpp
     src/logging/telemetry.cpp
     src/logging/diagnostics.cpp
 )

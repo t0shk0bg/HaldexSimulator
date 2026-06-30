@@ -6,13 +6,13 @@
 class SafetyOverridesTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         filterState = FilterState{};
         finalHaldexOutput = HaldexCommandOutput{};
         processedSignalsLayer = SignalProcessingLayer{};
         stateEstimationLayer = StateEstimationLayer{};
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
     }
 
     static constexpr float dt = 0.010f;
@@ -242,4 +242,20 @@ TEST_F(SafetyOverridesTest, GeometricTurnDoesNotBypassParkingButRealSlipDoes) {
         haldexControllerExecutionTask(dt);
     }
     EXPECT_GT(stateEstimationLayer.frontRearSlipMps, activeConfig().slipTriggerThresholdMps);
+}
+
+// Reverse skips the steering/yaw estimator, so its outputs must be cleared rather than left stale
+// from a previous forward cycle.
+TEST_F(SafetyOverridesTest, ReverseClearsStaleSteeringEstimates) {
+    stateEstimationLayer = StateEstimationLayer{};
+    stateEstimationLayer.chassisSlipDeviationRadS = -0.2f;
+    stateEstimationLayer.steeringRateRadS = 1.5f;
+
+    rawCanInput.reverseGear = true;
+    rawCanInput.vehicleSpeedKmh = 18.0f;
+
+    haldexControllerExecutionTask(dt);
+
+    EXPECT_FLOAT_EQ(stateEstimationLayer.chassisSlipDeviationRadS, 0.0f);
+    EXPECT_FLOAT_EQ(stateEstimationLayer.steeringRateRadS, 0.0f);
 }

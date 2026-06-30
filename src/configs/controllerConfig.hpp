@@ -1,11 +1,5 @@
 #pragma once
 
-enum class DriveMode : int {
-    NORMAL = 0,
-    SPORT = 1,
-    COUNT // array sizing only, not a valid mode
-};
-
 struct HaldexControlConfig {
     // --- BASE AND DYNAMIC LOCK PARAMETERS ---
 
@@ -35,6 +29,12 @@ struct HaldexControlConfig {
 
     // Max steering column angle [rad] for launch control to remain active.
     float launchSteeringMaxColumnRad = 0.52f;
+
+    // Max vehicle speed [m/s] for launch detection.
+    float launchMaxSpeedMps = 2.0f;
+
+    // Min normalized throttle [0–1] for launch detection.
+    float launchMinThrottle = 0.85f;
 
 
     // --- SLIP SENSITIVITY ---
@@ -92,6 +92,27 @@ struct HaldexControlConfig {
 
     // Steering-wheel rate [rad/s] above which the correction is reduced (slalom).
     float slalomTransitionThresholdRadS = 2.0f;
+
+
+    // --- CORNER ENTRY TRIGGER ---
+
+    // Steering-rate trigger threshold at standstill [rad/s].
+    float steeringTriggerRateMaxRadS = 2.44f;
+
+    // Floor of the steering-rate trigger threshold [rad/s].
+    float steeringTriggerRateMinRadS = 1.04f;
+
+    // Reduction of the steering-rate trigger threshold per vehicle speed [rad/s per m/s].
+    float steeringTriggerSpeedSlope = 0.043f;
+
+
+    // --- LATERAL CORNERING FEEDFORWARD ---
+
+    // Lateral acceleration [g] at which the cornering feedforward lock reaches its max.
+    float lateralFeedbackRefG = 0.8f;
+
+    // Max cornering feedforward lock [%]. NOTE: defaults to maxLateralDynamicLockCap.
+    float lateralFeedbackMaxLock = 30.0f;
 
 
     // --- LATERAL DYNAMIC BALANCE ---
@@ -209,8 +230,4 @@ struct HaldexControlConfig {
 
     // Brake pressure range [bar] over which lock attenuates to 0%.
     float brakeAttenuationRangeBar = 45.0f;
-};
-
-struct HaldexCalibration {
-    HaldexControlConfig configs[static_cast<int>(DriveMode::COUNT)];
 };

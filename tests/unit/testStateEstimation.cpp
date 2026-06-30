@@ -9,12 +9,12 @@ static constexpr float kTestSteeringRatio = 14.5f;
 class StateEstimationTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         stateEstimationLayer = StateEstimationLayer{};
         processedSignalsLayer = SignalProcessingLayer{};
         filterState = FilterState{};
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
     }
 };
 
@@ -210,7 +210,7 @@ TEST_F(StateEstimationTest, ConfidenceOneAtLowSpeed) {
 TEST_F(StateEstimationTest, CompensationDisabledIsLegacy) {
     HaldexControlConfig cfg;
     cfg.steeringSlipCompensationEnabled = false;
-    setupHaldexControl({cfg});
+    setupHaldexControl({{DriveMode::NORMAL, cfg}});
 
     rawCanInput.escOff = true;
     float tireAngle = 0.40f;
@@ -482,9 +482,9 @@ TEST_F(StateEstimationTest, OversteerOnsetKeptWhenRoughRoadInvalid) {
 // understeer model, so a correct controller converges chassisSlipDeviation to ~0.
 static void settleSteadyCorner(float V, float latG, int cycles) {
     float realYaw = (latG * 9.80665f) / V; // steady state: a_y = V·r
-    float sf = physConfig.understeerGradient / (9.80665f * physConfig.wheelbase);
+    float sf = activePhysics().understeerGradient / (9.80665f * activePhysics().wheelbase);
     float rKin = realYaw * (1.0f + sf * V * V); // invert r_ss = r_kin / (1 + k·V²)
-    float tireAngle = rKin * physConfig.wheelbase / V;
+    float tireAngle = rKin * activePhysics().wheelbase / V;
     float steerCol = tireAngle * activeConfig().steeringRatio;
 
     processedSignalsLayer.steeringAngleRad = steerCol;

@@ -5,11 +5,11 @@
 class SignalProcessingTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         processedSignalsLayer = SignalProcessingLayer{};
         filterState = FilterState{};
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
     }
 
     static constexpr float dt = 0.010f;

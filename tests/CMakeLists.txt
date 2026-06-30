@@ -13,6 +13,7 @@ add_executable(haldex_tests
     unit/testStateEstimation.cpp
     unit/testLockCalculation.cpp
     unit/testSafetyOverrides.cpp
+    unit/testCalibrationValidation.cpp
     simulation/frozenSensorTest.cpp
     simulation/actuatorModelTest.cpp
 )

@@ -3,10 +3,8 @@
 // ----------------------------------------------------------------------------
 // Global state
 // ----------------------------------------------------------------------------
-HaldexCalibration calib;
 DriveMode driveMode = DriveMode::NORMAL;
-VehiclePhysicsConfig physConfig;
-CanInputLayer rawCanInput;
+CanFrame rawCanInput;
 SignalProcessingLayer processedSignalsLayer;
 StateEstimationLayer stateEstimationLayer;
 FilterState filterState;
@@ -44,7 +42,7 @@ static float calculateKinematicExpectedYaw(float currentSteerAngleRad, float V, 
 
     float stabilityFactor = std::max(0.0f, activePhysics().understeerGradient) / (9.80665f * activePhysics().wheelbase);
     float yawGain = 1.0f / (1.0f + stabilityFactor * V * V);
-    float loadTransfer = 1.0f - (longitudinalG * 0.3f);
+    float loadTransfer = 1.0f - (longitudinalG * activePhysics().yawLoadTransferGain);
 
     return expectedYawRadS * yawGain * std::max(0.1f, loadTransfer);
 }
@@ -86,42 +84,16 @@ static bool validateChassisResponse(float filteredSteerRateRadS, float realYawRa
 }
 
 // ----------------------------------------------------------------------------
-// Configuration and initialization
+// Drive mode selection
 // ----------------------------------------------------------------------------
-void setupHaldexControl(std::initializer_list<HaldexControlConfig> configsList) {
-    int index = 0;
-    const int maxCount = static_cast<int>(DriveMode::COUNT);
-
-    for (const auto& cfg : configsList) {
-        if (index >= maxCount) {
-            break;
-        }
-
-        calib.configs[index] = cfg;
-        index++;
-    }
-}
-
-void setupVehiclePhysics(const VehiclePhysicsConfig& newPhysCfg) {
-    physConfig = newPhysCfg;
-
-    float maxOverallRatio = 0.0f;
-    for (int gear = 1; gear <= 7; gear++) {
-        const GearDrive& gd = physConfig.gears[gear];
-        maxOverallRatio = std::max(maxOverallRatio, gd.ratio * gd.finalDrive);
-    }
-
-    physConfig.maxWheelTorque = physConfig.engineMaxTorque * maxOverallRatio * physConfig.drivetrainEfficiency;
-}
-
-void updateDriveModeFromCan(const CanInputLayer& input) {
+void updateDriveModeFromCan(const CanFrame& input) {
     driveMode = (input.selectedDriveMode == 1) ? DriveMode::SPORT : DriveMode::NORMAL;
 }
 
 // ----------------------------------------------------------------------------
 // Signal processing
 // ----------------------------------------------------------------------------
-void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt) {
+void processSignalsFiltered(const CanFrame& input, SignalProcessingLayer& processed, float dt) {
     float alphaV = dt / (activeConfig().signalFilterTimeConstant + dt);
 
     processed.vehicleSpeedMps += alphaV * ((input.vehicleSpeedKmh * kmhToMps) - processed.vehicleSpeedMps);
@@ -155,11 +127,11 @@ void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& p
 // ----------------------------------------------------------------------------
 // Dynamic state estimation
 // ----------------------------------------------------------------------------
-void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt) {
+void estimateSteeringAndYaw(const CanFrame& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt) {
     float steerRateDeg = activeConfig().steeringInputIsColumnAngle ? input.steeringWheelRateDegS : input.steeringWheelRateDegS * activeConfig().steeringRatio;
     state.steeringRateRadS = steerRateDeg * degToRad;
 
-    float dynamicThresholdRadS = clamp(2.44f - (V * 0.043f), 1.04f, 2.44f);
+    float dynamicThresholdRadS = clamp(activeConfig().steeringTriggerRateMaxRadS - (V * activeConfig().steeringTriggerSpeedSlope), activeConfig().steeringTriggerRateMinRadS, activeConfig().steeringTriggerRateMaxRadS);
     bool steeringTrigger = std::abs(state.steeringRateRadS) > dynamicThresholdRadS;
 
     float expectedYawRadS = calculateKinematicExpectedYaw(processed.steeringAngleRad, V, input.longitudinalAccelG);
@@ -205,7 +177,7 @@ void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLa
     state.cornerEntryPredicted = steeringTrigger && chassisOk;
 }
 
-void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state) {
+void estimateWheelTorque(const CanFrame& input, StateEstimationLayer& state) {
     if (input.reverseGear || input.gear <= 0 || input.gear > 7) {
         state.anticipatedWheelTorqueNm = 0.0f;
         return;
@@ -222,7 +194,7 @@ void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state
     state.anticipatedWheelTorqueNm = clamp(sourceTorqueNm, 0.0f, activePhysics().engineMaxTorque) * gd.ratio * gd.finalDrive * activePhysics().drivetrainEfficiency;
 }
 
-void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps) {
+void estimateReactiveSlip(const CanFrame& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps) {
     float sumFront = 0.0f;
     int cntFront = 0;
     float sumRear = 0.0f;
@@ -283,13 +255,13 @@ void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLaye
         state.wheelDataConfidence = clamp(std::min(oscillationConfidence, sensorPenalty), 0.15f, 1.0f);
     }
 
-    float loadTransferMultiplier = 1.0f + (input.longitudinalAccelG * 0.5f);
+    float loadTransferMultiplier = 1.0f + (input.longitudinalAccelG * activePhysics().slipLoadTransferGain);
     state.dynamicSlipGain = activeConfig().slipReactiveGain * clamp(loadTransferMultiplier, activeConfig().slipGainMultiplierMin, activeConfig().slipGainMultiplierMax);
     state.frontRearSlipMps *= state.wheelDataConfidence;
     state.rearOverrunSlipMps *= state.wheelDataConfidence;
 }
 
-void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float V, float dt) {
+void updateRoadMuEstimate(const CanFrame& input, FilterState& fState, float V, float dt) {
     bool atLimit = input.absActive || input.asrInterventionActive || input.escInterventionActive;
 
     if (atLimit && V > 2.0f) {
@@ -316,9 +288,9 @@ static float lateralStabilityAuthority(const StateEstimationLayer& state, bool r
     return clamp(1.0f - oversteerMagnitudeRadS / std::max(activeConfig().oversteerFeedbackFadeRadS, 0.001f), 0.0f, 1.0f);
 }
 
-void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio) {
+void estimateLateralDynamics(const CanFrame& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio) {
     float latGAbs = std::abs(input.lateralAccelG);
-    state.lateralFeedbackLock = clamp((latGAbs / 0.8f) * 30.0f, 0.0f, 30.0f) * lateralStabilityAuthority(state, input.reverseGear);
+    state.lateralFeedbackLock = clamp((latGAbs / activeConfig().lateralFeedbackRefG) * activeConfig().lateralFeedbackMaxLock, 0.0f, activeConfig().lateralFeedbackMaxLock) * lateralStabilityAuthority(state, input.reverseGear);
     state.stabilityMarginPct = clamp(1.0f - (latGAbs / activePhysics().tireMaxLateralG), 0.0f, 1.0f);
 
     if (input.escOff) {
@@ -448,7 +420,7 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
         filterState.launchControlHoldTimer -= safeDt;
     }
 
-    bool launchConditionsMet = rawCanInput.launchControlFlag && V < 2.0f && processedSignalsLayer.normalizedThrottle > 0.85f && std::abs(processedSignalsLayer.steeringAngleRad) < activeConfig().launchSteeringMaxColumnRad;
+    bool launchConditionsMet = rawCanInput.launchControlFlag && V < activeConfig().launchMaxSpeedMps && processedSignalsLayer.normalizedThrottle > activeConfig().launchMinThrottle && std::abs(processedSignalsLayer.steeringAngleRad) < activeConfig().launchSteeringMaxColumnRad;
 
     if (launchConditionsMet) {
         filterState.launchControlHoldTimer = activeConfig().launchControlHoldTimeS;
@@ -477,6 +449,8 @@ void haldexControllerExecutionTask(float dtSeconds) {
     float V = prepareCycleMetrics(dtSeconds, safeDt, normalAttenuation);
     float lockAccumulator = 0.0f;
 
+    stateEstimationLayer.cycleDtS = safeDt;
+
     updateRoadMuEstimate(rawCanInput, filterState, V, safeDt);
     updateAbsDecoupleGuard(safeDt);
 
@@ -498,6 +472,8 @@ void haldexControllerExecutionTask(float dtSeconds) {
         stateEstimationLayer.chassisBalanceAdjustment = 0.0f;
         stateEstimationLayer.cornerEntryPredicted = false;
         stateEstimationLayer.sideslipRateRadS = 0.0f;
+        stateEstimationLayer.chassisSlipDeviationRadS = 0.0f;
+        stateEstimationLayer.steeringRateRadS = 0.0f;
         stateEstimationLayer.balanceState = ChassisBalanceState::NEUTRAL;
         stateEstimationLayer.balanceMagnitudeRadS = 0.0f;
 

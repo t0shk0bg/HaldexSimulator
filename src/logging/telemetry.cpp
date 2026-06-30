@@ -11,7 +11,7 @@ void sendHaldexTelemetryHeader() {
            "MODE,ABS,ASR,ESC,LC,KD,BRAKEP2,YAW,LAT_G,LONG_G,ESC_OFF,SIDESLIP_RATE,ROAD_MU,ESP_TQ,LOCK_HW\n");
 }
 
-void sendHaldexTelemetry(float safeDt, float achievedLockPct) {
+void sendHaldexTelemetry(float achievedLockPct) {
     printf("%.1f,%.4f,%d,%.3f,%.3f,%d,%.4f,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.1f,%.2f,%.2f,%d,%.4f,%.3f,%.1f,%.1f\n",
            finalHaldexOutput.targetLockPct,                   // 1
            stateEstimationLayer.chassisSlipDeviationRadS,     // 2
@@ -19,7 +19,7 @@ void sendHaldexTelemetry(float safeDt, float achievedLockPct) {
            stateEstimationLayer.frontRearSlipMps,             // 4
            stateEstimationLayer.rearOverrunSlipMps,           // 5
            filterState.absBrakeEventActive ? 1 : 0,           // 6
-           safeDt,                                            // 7
+           stateEstimationLayer.cycleDtS,                     // 7
            stateEstimationLayer.anticipatedWheelTorqueNm,     // 8
            stateEstimationLayer.wheelDataConfidence,          // 9
            stateEstimationLayer.tireGripAvailablePct,         // 10

@@ -3,22 +3,20 @@
 // SYSTEM REVISION: V1.1.0
 // ============================================================================
 
-#include "types/canTypes.hpp"
-#include "types/configTypes.hpp"
-#include "types/controllerState.hpp"
-#include "types/physicsTypes.hpp"
+#include "calibration.hpp"
+#include "canFrame.hpp"
+#include "configs/controllerConfig.hpp"
+#include "configs/physicsConfig.hpp"
+#include "controllerState.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <initializer_list>
 
 // ----------------------------------------------------------------------------
 // Controller global state
 // ----------------------------------------------------------------------------
-extern HaldexCalibration calib;
 extern DriveMode driveMode;
-extern VehiclePhysicsConfig physConfig;
-extern CanInputLayer rawCanInput;
+extern CanFrame rawCanInput;
 extern SignalProcessingLayer processedSignalsLayer;
 extern StateEstimationLayer stateEstimationLayer;
 extern FilterState filterState;
@@ -27,14 +25,6 @@ extern HaldexCommandOutput finalHaldexOutput;
 // ----------------------------------------------------------------------------
 // Inline helpers
 // ----------------------------------------------------------------------------
-inline const HaldexControlConfig& activeConfig() {
-    return calib.configs[static_cast<int>(driveMode)];
-}
-
-inline const VehiclePhysicsConfig& activePhysics() {
-    return physConfig;
-}
-
 inline float clamp(float value, float minVal, float maxVal) {
     return (value < minVal) ? minVal : ((value > maxVal) ? maxVal : value);
 }
@@ -52,25 +42,23 @@ constexpr float kmhToMps = 0.277777778f;
 constexpr float mpsToKmh = 3.6f;
 
 // ----------------------------------------------------------------------------
-// Configuration and initialization
+// Drive mode selection
 // ----------------------------------------------------------------------------
-void setupHaldexControl(std::initializer_list<HaldexControlConfig> configsList);
-void setupVehiclePhysics(const VehiclePhysicsConfig& newPhysCfg);
-void updateDriveModeFromCan(const CanInputLayer& input);
+void updateDriveModeFromCan(const CanFrame& input);
 
 // ----------------------------------------------------------------------------
 // Signal processing
 // ----------------------------------------------------------------------------
-void processSignalsFiltered(const CanInputLayer& input, SignalProcessingLayer& processed, float dt);
+void processSignalsFiltered(const CanFrame& input, SignalProcessingLayer& processed, float dt);
 
 // ----------------------------------------------------------------------------
 // Dynamic state estimation
 // ----------------------------------------------------------------------------
-void estimateSteeringAndYaw(const CanInputLayer& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt);
-void estimateWheelTorque(const CanInputLayer& input, StateEstimationLayer& state);
-void estimateReactiveSlip(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps);
-void updateRoadMuEstimate(const CanInputLayer& input, FilterState& fState, float V, float dt);
-void estimateLateralDynamics(const CanInputLayer& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio);
+void estimateSteeringAndYaw(const CanFrame& input, const SignalProcessingLayer& processed, FilterState& fState, StateEstimationLayer& state, float V, float dt);
+void estimateWheelTorque(const CanFrame& input, StateEstimationLayer& state);
+void estimateReactiveSlip(const CanFrame& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps);
+void updateRoadMuEstimate(const CanFrame& input, FilterState& fState, float V, float dt);
+void estimateLateralDynamics(const CanFrame& input, const SignalProcessingLayer& processed, StateEstimationLayer& state, float vehicleSpeedMps, float roadMuRatio);
 
 // ----------------------------------------------------------------------------
 // Lock calculation

@@ -26,11 +26,15 @@ int main() {
     // --- SPORT: Brake trail braking ---
     sportCfg.brakeAttenuationStartBar = 25.0f;
 
-    setupHaldexControl({normalCfg, sportCfg});
+    setupHaldexControl({
+        {DriveMode::NORMAL, normalCfg},
+        {DriveMode::SPORT, sportCfg},
+    });
     setupVehiclePhysics(VehiclePhysicsConfig{});
 
     printVehiclePhysicsConfig();
     printActiveControlConfig();
+    printCalibrationHealth();
     sendHaldexTelemetryHeader();
 
     // Simulation loop: 100 Hz, 2 seconds
@@ -71,7 +75,7 @@ int main() {
         rawCanInput.selectedDriveMode = 0;
 
         float achievedLock = runHaldexSimCycle(dt);
-        sendHaldexTelemetry(dt, achievedLock);
+        sendHaldexTelemetry(achievedLock);
     }
 
     return 0;

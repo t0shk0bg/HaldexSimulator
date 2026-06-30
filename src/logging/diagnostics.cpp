@@ -55,21 +55,31 @@ void printActiveControlConfig() {
 }
 
 void printVehiclePhysicsConfig() {
+    const auto& phys = activePhysics();
+
     printf("======================================================================\n");
     printf("   VEHICLE MECHANICAL & PHYSICS CONFIGURATION\n");
     printf("======================================================================\n");
-    printf("  %-45s : %.1f Nm\n", "Engine Maximum Torque Output", physConfig.engineMaxTorque);
-    printf("  %-45s : %.1f %s\n", "Drivetrain Total Efficiency", physConfig.drivetrainEfficiency * 100.0f, "%");
-    printf("  %-45s : %.2f m\n", "Wheelbase Length", physConfig.wheelbase);
-    printf("  %-45s : %.5f\n", "Understeer Gradient (K-factor)", physConfig.understeerGradient);
-    printf("  %-45s : %.2f G\n", "Tire Maximum Lateral Grip Limit", physConfig.tireMaxLateralG);
-    printf("  %-45s : %.2f G\n", "Tire Maximum Longitudinal Grip Limit", physConfig.tireMaxLongG);
+    printf("  %-45s : %.1f Nm\n", "Engine Maximum Torque Output", phys.engineMaxTorque);
+    printf("  %-45s : %.1f %s\n", "Drivetrain Total Efficiency", phys.drivetrainEfficiency * 100.0f, "%");
+    printf("  %-45s : %.2f m\n", "Wheelbase Length", phys.wheelbase);
+    printf("  %-45s : %.5f\n", "Understeer Gradient (K-factor)", phys.understeerGradient);
+    printf("  %-45s : %.2f G\n", "Tire Maximum Lateral Grip Limit", phys.tireMaxLateralG);
+    printf("  %-45s : %.2f G\n", "Tire Maximum Longitudinal Grip Limit", phys.tireMaxLongG);
     printf("----------------------------------------------------------------------\n");
     printf("  Gear Ratio x Final Drive Grid:\n");
 
     for (int i = 1; i <= 7; i++) {
-        printf("    %-43s [Gear %d] : %.3f x %.3f\n", "", i, physConfig.gears[i].ratio, physConfig.gears[i].finalDrive);
+        printf("    %-43s [Gear %d] : %.3f x %.3f\n", "", i, phys.gears[i].ratio, phys.gears[i].finalDrive);
     }
 
+    printf("======================================================================\n\n");
+}
+
+void printCalibrationHealth() {
+    const auto& health = calibrationHealth();
+    printf("  %-45s : CTRL=%s  PHYS=%s\n", "Calibration Plausibility",
+           health.controlConfigValid ? "OK" : "REPAIRED",
+           health.physicsConfigValid ? "OK" : "REPAIRED");
     printf("======================================================================\n\n");
 }

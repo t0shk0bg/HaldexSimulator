@@ -41,8 +41,8 @@ The output of each cycle is `targetLockPct` — a value from 0 to 100% sent to t
 
 ```
 src/
-  core/      — controller logic
-  types/     — data structures (CAN input, config, physics, state)
+  configs/   — tunable calibration (controller config, vehicle physics)
+  core/      — controller logic, calibration, CAN frame, controller state
   logging/   — diagnostics and telemetry
   sim/       — actuator model and simulation rig
   main.cpp   — PC entry point
@@ -70,13 +70,13 @@ scripts/build.sh
 
 ## Input data
 
-Each recorded CAN frame maps to one `CanInputLayer` struct (`src/types/canTypes.hpp`) — wheel speeds, vehicle reference speed, yaw rate, accelerations, throttle, steering, brake pressure, gear, drive mode and the relevant ESP/ABS/ASR flags. The header documents every field and its unit, and is the source of truth.
+Each recorded CAN frame maps to one `CanInputLayer` struct (`src/core/canFrame.hpp`) — wheel speeds, vehicle reference speed, yaw rate, accelerations, throttle, steering, brake pressure, gear, drive mode and the relevant ESP/ABS/ASR flags. The header documents every field and its unit, and is the source of truth.
 
 ---
 
 ## Configuration
 
-Tunable controller behaviour lives in `HaldexControlConfig` (`src/types/configTypes.hpp`), with a separate instance per drive mode (NORMAL / SPORT). Vehicle-specific constants — engine torque, the per-gear drive table, wheelbase, tire grip limits — live in `VehiclePhysicsConfig` (`src/types/physicsTypes.hpp`) and are set once per platform.
+Tunable controller behaviour lives in `HaldexControlConfig` (`src/configs/controllerConfig.hpp`), with a separate instance per drive mode (NORMAL / SPORT). Vehicle-specific constants — engine torque, the per-gear drive table, wheelbase, tire grip limits — live in `VehiclePhysicsConfig` (`src/configs/physicsConfig.hpp`) and are set once per platform.
 
 Both headers document every parameter inline and hold their default values; treat them as the source of truth rather than duplicating numbers here.
 

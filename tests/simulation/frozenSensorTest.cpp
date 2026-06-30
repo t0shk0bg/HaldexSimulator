@@ -12,11 +12,11 @@ static void resetControllerState() {
 class FrozenSensorTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         resetControllerState();
 
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
         rawCanInput.vehicleSpeedKmh = 40.0f;
         rawCanInput.wheelSpeedFl = 40.0f;
         rawCanInput.wheelSpeedFr = 40.0f;

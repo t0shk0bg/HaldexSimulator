@@ -1,6 +1,6 @@
 #pragma once
 
-struct CanInputLayer {
+struct CanFrame {
     // ESP reference speed [km/h] — the vehicle ground speed estimated by the ESP/ABS ECU
     // (select-low + longitudinal-accel fallback).
     float vehicleSpeedKmh = 0.0f;

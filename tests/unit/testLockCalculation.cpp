@@ -5,10 +5,10 @@
 class LockCalculationTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        setupHaldexControl({HaldexControlConfig{}});
+        setupHaldexControl({{DriveMode::NORMAL, HaldexControlConfig{}}});
         setupVehiclePhysics(VehiclePhysicsConfig{});
         stateEstimationLayer = StateEstimationLayer{};
-        rawCanInput = CanInputLayer{};
+        rawCanInput = CanFrame{};
     }
 };
 
@@ -30,9 +30,9 @@ TEST_F(LockCalculationTest, TorqueLockZeroAtNoTorque) {
 
 // wheel_torque = maxWheelTorque → normalized = 1.0 → lock = throttleProactiveGain (30%)
 TEST_F(LockCalculationTest, TorqueLockMaxAtFullTorque) {
-    // physConfig.maxWheelTorque is computed by setupVehiclePhysics (largest per-gear overall ratio,
+    // activePhysics().maxWheelTorque is computed by setupVehiclePhysics (largest per-gear overall ratio,
     // gear 1 → ~5263 Nm) → normalized 1.0 → 30%
-    EXPECT_NEAR(calculateFeedforwardTorqueLock(physConfig.maxWheelTorque), 30.0f, 0.01f);
+    EXPECT_NEAR(calculateFeedforwardTorqueLock(activePhysics().maxWheelTorque), 30.0f, 0.01f);
 }
 
 // No oversteer → cornering load passes through at full (latG 0.8 → 30%).
@@ -85,7 +85,7 @@ static float runParkingScenario(bool asrActive) {
     stateEstimationLayer = StateEstimationLayer{};
     filterState = FilterState{};
     finalHaldexOutput = HaldexCommandOutput{};
-    rawCanInput = CanInputLayer{};
+    rawCanInput = CanFrame{};
 
     rawCanInput.vehicleSpeedKmh = 7.2f; // 2 m/s, below the 5.556 m/s parking-speed limit
     rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr =
