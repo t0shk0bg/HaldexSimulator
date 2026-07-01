@@ -70,7 +70,6 @@ int main() {
         rawCanInput.asrInterventionActive = false;
         rawCanInput.escInterventionActive = false;
         rawCanInput.launchControlFlag = false;
-        rawCanInput.kickdown = false;
         rawCanInput.escOff = false;
         rawCanInput.selectedDriveMode = 0;
 

@@ -24,7 +24,7 @@ struct CanFrame {
     float steeringAngleDeg = 0.0f;
 
     // Steering angular velocity [deg/s], signed — conditioned hand-wheel rate from the steering
-    // module (already differentiated on-sensor);
+    // module (already differentiated on-sensor)
     float steeringWheelRateDegS = 0.0f;
 
     // Current gear (0 = neutral, 1–7 = forward gears) for the wheel-torque estimate.
@@ -64,9 +64,6 @@ struct CanFrame {
 
     // Launch-control engaged.
     bool launchControlFlag = false;
-
-    // Kickdown switch — full-throttle downshift request.
-    bool kickdown = false;
 
     // Brake line pressure [bar].
     float brakePressure = 0.0f;

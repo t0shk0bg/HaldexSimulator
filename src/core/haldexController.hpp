@@ -79,7 +79,7 @@ float calculatePredictiveLocks(float V);
 // ----------------------------------------------------------------------------
 void updateAbsDecoupleGuard(float safeDt);
 void applyReleaseShaper(float rawTargetLock, float safeDt);
-bool evaluateLaunchAndKickdown(float V, float safeDt);
+bool evaluateLaunchControl(float V, float safeDt);
 
 // ----------------------------------------------------------------------------
 // Main loop

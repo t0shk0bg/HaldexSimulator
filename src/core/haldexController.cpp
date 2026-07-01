@@ -415,7 +415,7 @@ void applyReleaseShaper(float rawTargetLock, float safeDt) {
     finalHaldexOutput.targetLockPct = clamp(finalHaldexOutput.targetLockPct + change, 0.0f, 100.0f);
 }
 
-bool evaluateLaunchAndKickdown(float V, float safeDt) {
+bool evaluateLaunchControl(float V, float safeDt) {
     if (filterState.launchControlHoldTimer > 0.0f) {
         filterState.launchControlHoldTimer -= safeDt;
     }
@@ -428,7 +428,7 @@ bool evaluateLaunchAndKickdown(float V, float safeDt) {
 
     stateEstimationLayer.launchActive = filterState.launchControlHoldTimer > 0.0f;
 
-    return (stateEstimationLayer.launchActive || rawCanInput.kickdown);
+    return stateEstimationLayer.launchActive;
 }
 
 // ----------------------------------------------------------------------------
@@ -499,7 +499,7 @@ void haldexControllerExecutionTask(float dtSeconds) {
 
     float rawTargetLock = clamp(lockAccumulator, 0.0f, 100.0f) * (1.0f - normalAttenuation);
 
-    if (evaluateLaunchAndKickdown(V, safeDt)) {
+    if (evaluateLaunchControl(V, safeDt)) {
         rawTargetLock = 100.0f;
     }
 

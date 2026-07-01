@@ -66,39 +66,42 @@ TEST_F(SafetyOverridesTest, AbsForcesFullDecoupleDespiteHighDemand) {
     EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 }
 
-// kickdown = true → the function returns true regardless of speed
-TEST_F(SafetyOverridesTest, KickdownAlwaysTriggersFullLock) {
-    rawCanInput.kickdown = true;
-    bool result = evaluateLaunchAndKickdown(50.0f, dt);
-    EXPECT_TRUE(result);
-}
-
-// Regression: kickdown must not re-engage lock during an inter-pulse gap of an ABS event.
-// While the holdoff keeps absBrakeEventActive = true, a momentary absActive = false
-// (gap between ABS pulses) must keep the decouple guard holding the output at 0, not 100%.
-TEST_F(SafetyOverridesTest, KickdownDoesNotBypassAbsHoldoffDuringPulseGap) {
+// The ABS holdoff keeps the coupling decoupled across an inter-pulse gap even with a real
+// lock demand and no brake attenuation; once it expires, the lock re-engages.
+TEST_F(SafetyOverridesTest, AbsHoldoffKeepsDecoupleDuringPulseGap) {
     stateEstimationLayer = StateEstimationLayer{};
     rawCanInput.gear = 2;
     rawCanInput.vehicleSpeedKmh = 50.0f;
-    rawCanInput.brakePressure = 60.0f; // hard braking → normal lock fully attenuated
-    rawCanInput.kickdown = true;
-    // Equal wheel speeds → no reactive slip contribution
+    rawCanInput.gearboxInputTorqueNm = 300.0f;
+    rawCanInput.brakePressure = 0.0f; // no brake attenuation — only the guard can open the coupling
     rawCanInput.wheelSpeedFl = rawCanInput.wheelSpeedFr = 50.0f;
     rawCanInput.wheelSpeedRl = rawCanInput.wheelSpeedRr = 50.0f;
 
-    // Cycle 1: ABS pulse ON → establishes the brake event (absBrakeEventActive = true)
+    // Settle the speed filter so a real lock demand is present.
+    for (int i = 0; i < 30; i++) {
+        haldexControllerExecutionTask(dt);
+    }
+    EXPECT_GT(finalHaldexOutput.targetLockPct, 0.0f);
+
+    // ABS pulse ON → establishes the brake event and forces full decouple.
     rawCanInput.absActive = true;
     haldexControllerExecutionTask(dt);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 
-    // Cycles 2..6: inter-pulse gap (ABS momentarily off) with kickdown held.
-    // 5 * 10ms = 50ms < 300ms holdoff → absBrakeEventActive stays true → kickdown stays gated.
+    // Inter-pulse gap (ABS off, within the 300ms holdoff) → guard still holds the decouple.
     rawCanInput.absActive = false;
     for (int i = 0; i < 5; i++) {
         haldexControllerExecutionTask(dt);
     }
+    EXPECT_TRUE(filterState.absBrakeEventActive);
+    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f);
 
-    EXPECT_TRUE(filterState.absBrakeEventActive); // still inside the holdoff window
-    EXPECT_FLOAT_EQ(finalHaldexOutput.targetLockPct, 0.0f); // guard holds full decouple, not 100%
+    // Past the holdoff window (ABS stays off) → event ends and the lock re-engages.
+    for (int i = 0; i < 30; i++) {
+        haldexControllerExecutionTask(dt);
+    }
+    EXPECT_FALSE(filterState.absBrakeEventActive);
+    EXPECT_GT(finalHaldexOutput.targetLockPct, 0.0f);
 }
 
 // The 1.5s launch hold bridges a brief flag dropout — launch stays active across lost cycles
@@ -109,13 +112,13 @@ TEST_F(SafetyOverridesTest, LaunchHoldBridgesFlagDropout) {
     rawCanInput.launchControlFlag = true;
 
     // Activates launch → launchControlHoldTimer = 1.5s
-    evaluateLaunchAndKickdown(0.5f, dt);
+    evaluateLaunchControl(0.5f, dt);
     EXPECT_TRUE(stateEstimationLayer.launchActive);
 
     // Flag drops for 5 cycles (50ms); the hold timer keeps launch active without re-arming
     rawCanInput.launchControlFlag = false;
     for (int i = 0; i < 5; i++) {
-        evaluateLaunchAndKickdown(0.5f, dt);
+        evaluateLaunchControl(0.5f, dt);
     }
 
     EXPECT_TRUE(stateEstimationLayer.launchActive);
@@ -128,13 +131,13 @@ TEST_F(SafetyOverridesTest, LaunchBlockedWhenSteeringExceedsThreshold) {
 
     // Above the threshold — launch must be blocked
     processedSignalsLayer.steeringAngleRad = 0.55f;
-    evaluateLaunchAndKickdown(0.5f, dt);
+    evaluateLaunchControl(0.5f, dt);
     EXPECT_FALSE(stateEstimationLayer.launchActive);
 
     // Just below the threshold — launch must activate
     filterState = FilterState{};
     processedSignalsLayer.steeringAngleRad = 0.51f;
-    evaluateLaunchAndKickdown(0.5f, dt);
+    evaluateLaunchControl(0.5f, dt);
     EXPECT_TRUE(stateEstimationLayer.launchActive);
 }
 

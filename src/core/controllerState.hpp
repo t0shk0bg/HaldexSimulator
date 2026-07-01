@@ -27,7 +27,7 @@ struct SignalProcessingLayer {
     float wheelMicroOscillationsMps = 0.0f;
 
     // Per-wheel validity after the health and locked-wheel checks.
-    bool wheelValid[4] = {true, true, true, true};
+    bool wheelValid[4] = { true, true, true, true };
 };
 
 // State persisted across cycles.
