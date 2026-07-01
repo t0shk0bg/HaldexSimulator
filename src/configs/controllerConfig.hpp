@@ -181,18 +181,6 @@ struct HaldexControlConfig {
     float parkingDeactivationAngleRad = 0.10f;
 
 
-    // --- GRIP SCALING OF THE REACTIVE SLIP ---
-
-    // Floor [0–1] of the reactive lock multiplier at low grip.
-    float reactiveMinGripFloor = 0.15f;
-
-
-    // --- GRIP SCALING OF PREDICTIVE LOCKS ---
-
-    // Floor [0–1] of the feedforward/lateral lock multiplier at low grip.
-    float predictiveLockGripFloor = 0.08f;
-
-
     // --- ROAD FRICTION ESTIMATE ---
 
     // Lower bound [0–1] of the estimated road grip ratio.

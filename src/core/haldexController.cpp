@@ -262,14 +262,15 @@ void estimateReactiveSlip(const CanFrame& input, const SignalProcessingLayer& pr
 }
 
 void updateRoadMuEstimate(const CanFrame& input, FilterState& fState, float V, float dt) {
-    bool atLimit = input.absActive || input.asrInterventionActive || input.escInterventionActive;
+    float longN = input.longitudinalAccelG / activePhysics().tireMaxLongG;
+    float latN = input.lateralAccelG / activePhysics().tireMaxLateralG;
+    float measured = clamp(std::sqrt(longN * longN + latN * latN), activeConfig().roadMuFloor, 1.0f);
 
-    if (atLimit && V > 2.0f) {
-        float longN = input.longitudinalAccelG / activePhysics().tireMaxLongG;
-        float latN = input.lateralAccelG / activePhysics().tireMaxLateralG;
-        float measured = clamp(std::sqrt(longN * longN + latN * latN), activeConfig().roadMuFloor, 1.0f);
+    if (input.absActive && V > 2.0f) {
         float alphaUpdate = dt / (activeConfig().roadMuUpdateTimeS + dt);
         fState.roadMuRatio += alphaUpdate * (measured - fState.roadMuRatio);
+    } else if ((input.asrInterventionActive || input.escInterventionActive) && V > 2.0f) {
+        fState.roadMuRatio = std::max(fState.roadMuRatio, measured);
     } else {
         bool cold = input.ambientTempValid && input.ambientTempC <= activeConfig().roadMuColdThresholdC;
         float ceiling = cold ? activeConfig().roadMuColdCeiling : 1.0f;
@@ -483,16 +484,14 @@ void haldexControllerExecutionTask(float dtSeconds) {
 
     bool hasSlip = (stateEstimationLayer.frontRearSlipMps > activeConfig().slipTriggerThresholdMps) || (rawCanInput.asrInterventionActive && !rawCanInput.escOff);
     float parkingFactor = hasSlip ? 1.0f : calculateParkingDegradation(V, processedSignalsLayer.steeringAngleRad);
-    float gripScale = std::max(stateEstimationLayer.tireGripAvailablePct, activeConfig().predictiveLockGripFloor);
-    lockAccumulator *= parkingFactor * gripScale;
+    lockAccumulator *= parkingFactor * stateEstimationLayer.tireGripAvailablePct;
 
     if (hasSlip) {
         float rawReactive = stateEstimationLayer.frontRearSlipMps * stateEstimationLayer.dynamicSlipGain;
         float reactiveCap = rawCanInput.reverseGear ? activeConfig().maxReverseReactiveSlipLockCap : activeConfig().maxReactiveSlipLockCap;
         stateEstimationLayer.reactiveSlipLock = clamp(rawReactive, 0.0f, reactiveCap);
 
-        float reactiveGripScale = std::max(stateEstimationLayer.tireGripAvailablePct, activeConfig().reactiveMinGripFloor);
-        lockAccumulator += stateEstimationLayer.reactiveSlipLock * reactiveGripScale;
+        lockAccumulator += stateEstimationLayer.reactiveSlipLock;
     } else {
         stateEstimationLayer.reactiveSlipLock = 0.0f;
     }

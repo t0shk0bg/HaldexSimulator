@@ -252,7 +252,6 @@ TEST_F(StateEstimationTest, FrictionEllipseReducesGripUnderCombinedLoad) {
 }
 
 // On trail braking at the limit (0.95G + 1.05G) → tireGripAvailablePct = 0.0 (real physics)
-// The predictive lock floor is applied separately during scaling at line 410 — not here
 TEST_F(StateEstimationTest, TireGripIsZeroAtExactEllipseLimit) {
     rawCanInput.escOff = false;
     rawCanInput.longitudinalAccelG = 0.95f; // = tireMaxLongG
@@ -303,6 +302,41 @@ TEST_F(StateEstimationTest, RoadMuStaysDryWhenWarmAndIdle) {
         updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
     }
     EXPECT_NEAR(filterState.roadMuRatio, 1.0f, 0.01f);
+}
+
+// ASR at a low-grip limit cannot lower the estimate — the ASR/ESC branch only holds/raises it.
+TEST_F(StateEstimationTest, RoadMuHeldByAsrDoesNotDropOnSlipperySurface) {
+    filterState.roadMuRatio = 0.6f;
+    rawCanInput.asrInterventionActive = true;
+    rawCanInput.longitudinalAccelG = 0.2f; // wheelspin at a low-grip limit
+    rawCanInput.lateralAccelG = 0.0f;
+    for (int i = 0; i < 50; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_FLOAT_EQ(filterState.roadMuRatio, 0.6f);
+}
+
+// ESC shares the ASR max-hold branch — a slippery-corner event holds the estimate the same way.
+TEST_F(StateEstimationTest, RoadMuHeldByEscDoesNotDropOnSlipperySurface) {
+    filterState.roadMuRatio = 0.6f;
+    rawCanInput.escInterventionActive = true;
+    rawCanInput.longitudinalAccelG = 0.0f;
+    rawCanInput.lateralAccelG = 0.3f; // cornering slide at a low-grip limit
+    for (int i = 0; i < 50; i++) {
+        updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    }
+    EXPECT_FLOAT_EQ(filterState.roadMuRatio, 0.6f);
+}
+
+// A traction/stability event raises a stale-low estimate to the measured grip in one cycle
+// (peak-hold), unlike the gradual ABS low-pass.
+TEST_F(StateEstimationTest, RoadMuJumpsUpToMeasuredOnAsr) {
+    filterState.roadMuRatio = 0.3f;
+    rawCanInput.asrInterventionActive = true;
+    rawCanInput.longitudinalAccelG = 0.9f; // grip actually available is high
+    rawCanInput.lateralAccelG = 0.0f;
+    updateRoadMuEstimate(rawCanInput, filterState, 15.0f, 0.01f);
+    EXPECT_NEAR(filterState.roadMuRatio, 0.9f / activePhysics().tireMaxLongG, 0.001f);
 }
 
 // A lower road-grip ratio reduces tireGripAvailablePct for the same acceleration.
